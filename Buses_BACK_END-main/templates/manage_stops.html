@@ -1,0 +1,325 @@
+{% extends 'admin_dashboard.html' %}
+{% load static %}
+
+{% block content %}
+<!-- Leaflet CSS for OpenStreetMap -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<!-- Leaflet Control Geocoder CSS for search -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css" />
+
+<div class="space-y-6">
+    {% csrf_token %}
+
+    <!-- Page Header - تنقّل style -->
+    <div class="tanaqul-card p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div class="flex items-center gap-4">
+                <div class="tanaqul-icon-box-light">
+                    <span class="material-icons text-[#2C3E50] text-3xl">location_on</span>
+                </div>
+                <div>
+                    <h2 class="text-2xl font-bold text-[#2C3E50] dark:text-white" data-i18n="stops.title">إدارة المحطات</h2>
+                    <p class="text-gray-500 dark:text-gray-400 mt-1" data-i18n="stops.subtitle">إضافة وتعديل وحذف المحطات باستخدام الخريطة</p>
+                </div>
+            </div>
+            <button id="add-stop-toggle-btn" class="tanaqul-btn">
+                <span class="material-icons text-xl">add_location</span>
+                <span data-i18n="stops.buttons.add">إضافة محطة جديدة</span>
+            </button>
+        </div>
+    </div>
+    
+    <!-- Main table container - تنقّل style -->
+    <div class="tanaqul-card overflow-hidden">
+        <div class="overflow-x-auto max-h-[700px] overflow-y-auto custom-scrollbar">
+            <table class="w-full">
+                <thead class="bg-[#2C3E50] sticky top-0 z-10">
+                    <tr>
+                        <th scope="col" class="px-6 py-4 text-right text-xs font-semibold text-white/90 uppercase tracking-wider" data-i18n="stops.table.name">اسم المحطة</th>
+                        <th scope="col" class="px-6 py-4 text-right text-xs font-semibold text-white/90 uppercase tracking-wider" data-i18n="stops.table.route">الخط</th>
+                        <th scope="col" class="px-6 py-4 text-right text-xs font-semibold text-white/90 uppercase tracking-wider" data-i18n="stops.table.coordinates">الإحداثيات</th>
+                        <th scope="col" class="px-6 py-4 text-center text-xs font-semibold text-white/90 uppercase tracking-wider" data-i18n="stops.table.actions">الإجراءات</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-700 bg-white dark:bg-[#34495E]" id="stops-table-body">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Custom Scrollbar Styles - تنقّل theme -->
+    <style>
+        /* Animations */
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: scale(0.95) translateY(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1) translateY(0);
+            }
+        }
+
+        @keyframes pulse {
+            0%, 100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+            50% {
+                transform: scale(1.05);
+                opacity: 0.8;
+            }
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #F5F7FA;
+            border-radius: 3px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #2C3E50;
+            border-radius: 3px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #1A252F;
+        }
+        
+        /* Firefox */
+        .custom-scrollbar {
+            scrollbar-width: thin;
+            scrollbar-color: #2C3E50 #F5F7FA;
+        }
+
+        .dark .custom-scrollbar::-webkit-scrollbar-track {
+            background: #1A252F;
+        }
+
+        /* Geocoder Search Control Styling - تنقّل theme */
+        .leaflet-control-geocoder {
+            border-radius: 12px !important;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15) !important;
+            border: 2px solid #2C3E50 !important;
+            background: white !important;
+            min-width: 350px !important;
+        }
+        
+        .leaflet-control-geocoder-form input {
+            border-radius: 10px !important;
+            padding: 12px 16px !important;
+            font-size: 15px !important;
+            border: 1px solid #e5e7eb !important;
+            background: #F5F7FA !important;
+            color: #2C3E50 !important;
+            width: 300px !important;
+        }
+        
+        .leaflet-control-geocoder-form input::placeholder {
+            color: #9ca3af !important;
+        }
+        
+        .leaflet-control-geocoder-form input:focus {
+            outline: none !important;
+            border-color: #2C3E50 !important;
+            box-shadow: 0 0 0 3px rgba(44, 62, 80, 0.1) !important;
+            background: white !important;
+        }
+        
+        .leaflet-control-geocoder-icon {
+            background: white !important;
+        }
+        
+        .leaflet-control-geocoder-alternatives {
+            border-radius: 10px !important;
+            background: white !important;
+            box-shadow: 0 8px 25px rgba(44, 62, 80, 0.15) !important;
+            margin-top: 4px !important;
+            max-height: 300px !important;
+            overflow-y: auto !important;
+            border: 1px solid #e5e7eb !important;
+        }
+        
+        .leaflet-control-geocoder-alternatives a {
+            padding: 12px 14px !important;
+            border-bottom: 1px solid #e5e7eb !important;
+            color: #2C3E50 !important;
+            display: block !important;
+            text-decoration: none !important;
+            transition: all 0.2s ease !important;
+        }
+        
+        .leaflet-control-geocoder-alternatives a:last-child {
+            border-bottom: none !important;
+        }
+        
+        .leaflet-control-geocoder-alternatives a:hover {
+            background: rgba(44, 62, 80, 0.05) !important;
+            color: #2C3E50 !important;
+            padding-right: 18px !important;
+        }
+        
+        .leaflet-control-geocoder-alternatives a .leaflet-control-geocoder-icon {
+            display: inline-block !important;
+            margin-left: 8px !important;
+            vertical-align: middle !important;
+        }
+        
+        .leaflet-control-geocoder-alternatives .leaflet-control-geocoder-selected {
+            background: rgba(44, 62, 80, 0.1) !important;
+            font-weight: 500 !important;
+        }
+    </style>
+</div>
+
+<!-- Map Modal for Add/Edit - تنقّل style -->
+<div id="map-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm hidden">
+    <div class="tanaqul-card w-full max-w-6xl mx-4 overflow-hidden" style="height: 90vh; max-height: 900px;">
+        <!-- Modal Header -->
+        <div class="tanaqul-header flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="tanaqul-icon-box">
+                    <span class="material-icons text-white">map</span>
+                </div>
+                <div>
+                    <h3 class="text-xl font-bold text-white" id="map-modal-title" data-i18n="stops.map.title">اختر موقع المحطة على الخريطة</h3>
+                    <p class="text-xs text-white/70 mt-1">
+                        <span class="material-icons text-sm align-middle">touch_app</span>
+                        اضغط على الخريطة لتحديد موقع المحطة
+                    </p>
+                </div>
+            </div>
+            <button id="close-map-modal" class="text-white/70 hover:text-white transition-all p-2 hover:bg-white/10 rounded-xl">
+                <span class="material-icons text-2xl">close</span>
+            </button>
+        </div>
+        
+        <!-- Search Bar -->
+        <div class="px-4 py-3 bg-[#F5F7FA] dark:bg-[#1A252F] border-b border-gray-200 dark:border-gray-700">
+            <div class="flex gap-2">
+                <div class="flex-1 relative">
+                    <span class="material-icons absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">search</span>
+                    <input type="text" id="map-search-input" 
+                           class="w-full pr-10 pl-4 py-3 bg-white dark:bg-[#34495E] border-2 border-[#2C3E50] rounded-xl text-[#2C3E50] dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#2C3E50]/20"
+                           placeholder="ابحث عن منطقة... (مثال: الزراعة، شارع بغداد، الأونيسكو)">
+                </div>
+                <button id="map-search-btn" class="px-6 py-3 bg-[#2C3E50] hover:bg-[#1A252F] text-white rounded-xl font-semibold transition-all flex items-center gap-2">
+                    <span class="material-icons">search</span>
+                    <span>بحث</span>
+                </button>
+            </div>
+            <div id="search-results" class="mt-2 hidden">
+                <!-- Search results will appear here -->
+            </div>
+        </div>
+        
+        <!-- Map Container - Full Height -->
+        <div id="map" class="w-full bg-[#F5F7FA]" style="height: calc(100% - 200px);"></div>
+        
+        <!-- Selected Location Info -->
+        <div id="location-info" class="px-6 py-4 bg-[#F5F7FA] dark:bg-[#1A252F] border-t border-gray-100 dark:border-gray-800 hidden">
+            <p class="text-sm text-gray-500 dark:text-gray-400 mb-2" data-i18n="stops.map.instruction">اضغط على الخريطة لاختيار الموقع</p>
+            <div class="flex items-center gap-2 text-[#2C3E50] dark:text-gray-300">
+                <span class="material-icons text-[#2C3E50]">location_on</span>
+                <span id="selected-coords" class="font-mono text-sm"></span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Form Popup on Map - تنقّل style -->
+<div id="stop-form-popup" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm hidden">
+    <div class="tanaqul-card p-6 max-w-md w-full mx-4">
+        <h3 class="text-xl font-bold text-[#2C3E50] dark:text-white mb-4 flex items-center gap-2">
+            <span class="material-icons text-[#2C3E50]">add_location_alt</span>
+            <span data-i18n="stops.form.title">معلومات المحطة</span>
+        </h3>
+        
+        <div class="space-y-4">
+            <!-- Stop Name -->
+            <div>
+                <label class="block text-sm font-medium text-[#2C3E50] dark:text-gray-300 mb-2" data-i18n="stops.form.name">اسم المحطة</label>
+                <input type="text" id="stop-name-input" class="tanaqul-input w-full" placeholder="مثال: محطة الجامعة" required>
+            </div>
+            
+            <!-- Bus Line Selection -->
+            <div>
+                <label class="block text-sm font-medium text-[#2C3E50] dark:text-gray-300 mb-2" data-i18n="stops.form.route">الخط التابع له</label>
+                <select id="stop-route-select" class="tanaqul-input w-full">
+                    <option value="">-- اختر الخط --</option>
+                </select>
+            </div>
+            
+            <!-- Coordinates Display -->
+            <div class="bg-[#F5F7FA] dark:bg-[#1A252F] rounded-xl p-4">
+                <p class="text-xs text-gray-500 dark:text-gray-400 mb-1" data-i18n="stops.form.coordinates">الإحداثيات المختارة:</p>
+                <p id="popup-coords" class="font-mono text-sm text-[#2C3E50] dark:text-white"></p>
+            </div>
+        </div>
+        
+        <!-- Action Buttons -->
+        <div class="flex gap-3 mt-6">
+            <button id="confirm-stop-btn" class="flex-1 flex items-center justify-center gap-2 px-5 py-3 bg-green-500 hover:bg-green-600 text-white rounded-xl font-semibold transition-all">
+                <span class="material-icons">check</span>
+                <span data-i18n="stops.form.confirm">حفظ</span>
+            </button>
+            <button id="cancel-stop-btn" class="flex-1 flex items-center justify-center gap-2 px-5 py-3 bg-[#F5F7FA] dark:bg-[#34495E] hover:bg-gray-200 dark:hover:bg-gray-600 text-[#2C3E50] dark:text-gray-200 rounded-xl font-semibold transition-all">
+                <span class="material-icons">close</span>
+                <span data-i18n="stops.form.cancel">إلغاء</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Success Notification Modal - تنقّل style -->
+<div id="success-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm hidden">
+    <div class="tanaqul-card p-6 max-w-md mx-4 animate-fadeIn">
+        <div class="text-center">
+            <div class="mx-auto flex items-center justify-center h-16 w-16 rounded-2xl bg-green-100 dark:bg-green-900/20 mb-4 animate-pulse">
+                <span class="material-icons text-green-500" style="font-size: 40px;">check_circle</span>
+            </div>
+            <h3 id="success-modal-title" class="text-xl font-bold text-[#2C3E50] dark:text-white mb-2">
+                تم الحفظ بنجاح
+            </h3>
+            <p id="success-modal-message" class="text-gray-500 dark:text-gray-300 mb-6">
+                تم تنفيذ العملية بنجاح
+            </p>
+            <button id="close-success-modal" class="w-full px-5 py-3 bg-green-500 hover:bg-green-600 text-white rounded-xl font-semibold transition-all flex items-center justify-center gap-2">
+                <span class="material-icons">done</span>
+                <span>حسناً</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Confirmation Modal - تنقّل style -->
+<div id="delete-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm hidden">
+    <div class="tanaqul-card p-6 max-w-md mx-4">
+        <div class="text-center">
+            <div class="mx-auto flex items-center justify-center h-14 w-14 rounded-2xl bg-red-100 dark:bg-red-900/20 mb-4">
+                <span class="material-icons text-red-500 text-3xl">warning</span>
+            </div>
+            <h3 class="text-xl font-bold text-[#2C3E50] dark:text-white mb-2" data-i18n="stops.modal.title">تأكيد الحذف</h3>
+            <p class="text-gray-500 dark:text-gray-400 mb-6" data-i18n="stops.modal.message">هل أنت متأكد من حذف هذه المحطة؟</p>
+            <div class="flex gap-3 justify-center">
+                <button id="confirm-delete-btn" class="flex items-center gap-2 px-5 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-semibold transition-all">
+                    <span class="material-icons text-lg">delete</span>
+                    <span data-i18n="stops.modal.confirm">نعم، احذف</span>
+                </button>
+                <button id="cancel-delete-btn" class="px-5 py-3 bg-[#F5F7FA] dark:bg-[#34495E] hover:bg-gray-200 dark:hover:bg-gray-600 text-[#2C3E50] dark:text-gray-200 rounded-xl font-semibold transition-all" data-i18n="stops.modal.cancel">إلغاء</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Leaflet Control Geocoder JS for search -->
+<script src="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.js"></script>
+<script src="{% static 'js/stops_map.js' %}"></script>
+{% endblock content %}

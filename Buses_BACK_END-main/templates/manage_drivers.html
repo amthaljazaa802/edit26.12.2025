@@ -1,0 +1,101 @@
+{% extends 'admin_dashboard.html' %}
+{% load static %}
+
+{% block content %}
+<div class="space-y-6">
+    {% csrf_token %}
+
+    <!-- Page Header - تنقّل style -->
+    <div class="tanaqul-card p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div class="flex items-center gap-4">
+                <div class="tanaqul-icon-box-light">
+                    <span class="material-icons text-[#2C3E50] text-3xl">person</span>
+                </div>
+                <div>
+                    <h2 class="text-2xl font-bold text-[#2C3E50] dark:text-white" data-i18n="drivers.title">إدارة السائقين</h2>
+                    <p class="text-gray-500 dark:text-gray-400 mt-1" data-i18n="drivers.subtitle">إضافة وتعديل وحذف السائقين</p>
+                </div>
+            </div>
+            <button id="add-driver-toggle-btn" class="tanaqul-btn">
+                <span class="material-icons text-xl">person_add</span>
+                <span data-i18n="drivers.buttons.add">إضافة سائق جديد</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Main table container - تنقّل style -->
+    <div class="tanaqul-card overflow-hidden">
+        <div class="overflow-x-auto max-h-[700px] overflow-y-auto custom-scrollbar">
+            <table class="w-full">
+                <thead class="bg-[#2C3E50] sticky top-0 z-10">
+                    <tr>
+                        <th scope="col" class="px-6 py-4 text-right text-xs font-semibold text-white/90 uppercase tracking-wider" data-i18n="drivers.table.name">اسم السائق</th>
+                        <th scope="col" class="px-6 py-4 text-right text-xs font-semibold text-white/90 uppercase tracking-wider" data-i18n="drivers.table.phone">رقم الهاتف</th>
+                        <th scope="col" class="px-6 py-4 text-right text-xs font-semibold text-white/90 uppercase tracking-wider" data-i18n="drivers.table.bus">الحافلة المخصصة</th>
+                        <th scope="col" class="px-6 py-4 text-right text-xs font-semibold text-white/90 uppercase tracking-wider" data-i18n="drivers.table.status">الحالة</th>
+                        <th scope="col" class="px-6 py-4 text-center text-xs font-semibold text-white/90 uppercase tracking-wider" data-i18n="drivers.table.actions">الإجراءات</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-700 bg-white dark:bg-[#34495E]" id="drivers-table-body">
+                    <!-- JavaScript will populate this -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Custom Scrollbar Styles - تنقّل theme -->
+    <style>
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #F5F7FA;
+            border-radius: 3px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #2C3E50;
+            border-radius: 3px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #1A252F;
+        }
+        
+        /* Firefox */
+        .custom-scrollbar {
+            scrollbar-width: thin;
+            scrollbar-color: #2C3E50 #F5F7FA;
+        }
+
+        .dark .custom-scrollbar::-webkit-scrollbar-track {
+            background: #1A252F;
+        }
+    </style>
+</div>
+
+<!-- Delete Confirmation Modal - تنقّل style -->
+<div id="delete-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm hidden">
+    <div class="tanaqul-card p-6 max-w-md mx-4">
+        <div class="text-center">
+            <div class="mx-auto flex items-center justify-center h-14 w-14 rounded-2xl bg-red-100 dark:bg-red-900/20 mb-4">
+                <span class="material-icons text-red-500 text-3xl">warning</span>
+            </div>
+            <h3 class="text-xl font-bold text-[#2C3E50] dark:text-white mb-2" data-i18n="drivers.modal.title">تأكيد الحذف</h3>
+            <p class="text-gray-500 dark:text-gray-400 mb-6" data-i18n="drivers.modal.message">هل أنت متأكد من حذف هذا السائق؟</p>
+            <div class="flex gap-3 justify-center">
+                <button id="confirm-delete-btn" class="flex items-center gap-2 px-5 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-semibold transition-all">
+                    <span class="material-icons text-lg">delete</span>
+                    <span data-i18n="drivers.modal.confirm">نعم، احذف</span>
+                </button>
+                <button id="cancel-delete-btn" class="px-5 py-3 bg-[#F5F7FA] dark:bg-[#34495E] hover:bg-gray-200 dark:hover:bg-gray-600 text-[#2C3E50] dark:text-gray-200 rounded-xl font-semibold transition-all" data-i18n="drivers.modal.cancel">إلغاء</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/drivers.js' %}"></script>
+{% endblock content %}

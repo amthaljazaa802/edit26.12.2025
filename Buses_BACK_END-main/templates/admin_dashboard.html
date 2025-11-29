@@ -1,0 +1,619 @@
+﻿{% load static %}
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>تنقّل | نظام النقل الذكي</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    
+    <!-- Material Icons - Using simpler, more reliable CDN -->
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet" />
+
+    <!-- Leaflet CSS for Maps -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" 
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script>
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              // تنقّل App Colors - matching Flutter user app
+              primary: "#2C3E50",
+              "primary-light": "#34495E",
+              "primary-dark": "#1A252F",
+              secondary: "#3498DB",
+              success: "#10b981",
+              warning: "#f59e0b",
+              danger: "#ef4444",
+              info: "#06b6d4",
+              // Background colors matching Flutter app
+              "background-light": "#F5F7FA",
+              "background-dark": "#1A252F",
+              "surface-light": "#FFFFFF",
+              "surface-dark": "#2C3E50",
+              // Card colors
+              "card-light": "#FFFFFF",
+              "card-dark": "#34495E"
+            },
+            fontFamily: {
+              cairo: ["Cairo", "sans-serif"],
+              poppins: ["Poppins", "sans-serif"]
+            },
+            boxShadow: {
+              'card': '0 4px 15px rgba(0, 0, 0, 0.05)',
+              'card-hover': '0 8px 25px rgba(44, 62, 80, 0.15)',
+            },
+            borderRadius: {
+              'card': '16px',
+            }
+          }
+        }
+      };
+    </script>
+
+    <style>
+      body {
+        font-family: "Cairo", sans-serif;
+        transition: background-color 0.3s ease, color 0.3s ease;
+      }
+
+      html[dir="ltr"] body {
+        font-family: "Poppins", sans-serif;
+      }
+
+      /* تنقّل App Style - matching Flutter user app */
+      .tanaqul-card {
+        background: white;
+        border-radius: 16px;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);
+        transition: all 0.3s ease;
+      }
+
+      .tanaqul-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 25px rgba(44, 62, 80, 0.15);
+      }
+
+      .dark .tanaqul-card {
+        background: #34495E;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+      }
+
+      .tanaqul-header {
+        background: #2C3E50;
+        color: white;
+        border-radius: 16px 16px 0 0;
+        padding: 16px;
+      }
+
+      .tanaqul-icon-box {
+        width: 40px;
+        height: 40px;
+        background: rgba(255, 255, 255, 0.2);
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .tanaqul-icon-box-light {
+        width: 50px;
+        height: 50px;
+        background: rgba(44, 62, 80, 0.1);
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .tanaqul-btn {
+        background: #2C3E50;
+        color: white;
+        padding: 12px 24px;
+        border-radius: 12px;
+        font-weight: 600;
+        transition: all 0.2s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .tanaqul-btn:hover {
+        background: #1A252F;
+        transform: translateY(-1px);
+        box-shadow: 0 4px 12px rgba(44, 62, 80, 0.3);
+      }
+
+      .tanaqul-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 16px;
+        border-radius: 12px;
+        font-weight: 500;
+        transition: all 0.2s ease;
+      }
+
+      .tanaqul-chip-selected {
+        background: #2C3E50;
+        color: white;
+        box-shadow: 0 4px 12px rgba(44, 62, 80, 0.3);
+      }
+
+      .tanaqul-chip-default {
+        background: white;
+        color: #2C3E50;
+        border: 1px solid #e5e7eb;
+      }
+
+      .tanaqul-chip-default:hover {
+        border-color: #2C3E50;
+        background: rgba(44, 62, 80, 0.05);
+      }
+
+      .tanaqul-input {
+        background: #F5F7FA;
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+        padding: 12px 16px;
+        transition: all 0.2s ease;
+      }
+
+      .tanaqul-input:focus {
+        border-color: #2C3E50;
+        box-shadow: 0 0 0 3px rgba(44, 62, 80, 0.1);
+        outline: none;
+      }
+
+      .dark .tanaqul-input {
+        background: #1A252F;
+        border-color: #3d5a73;
+        color: white;
+      }
+
+      .language-btn {
+        background: transparent;
+        color: inherit;
+        transition: all 0.2s ease;
+      }
+
+      .language-btn.active {
+        background: #2C3E50;
+        color: #ffffff;
+      }
+
+      .language-btn:not(.active):hover {
+        background: rgba(44, 62, 80, 0.1);
+      }
+
+      .card-hover {
+        transition: all 0.3s ease;
+      }
+
+      .card-hover:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 12px 24px rgba(44, 62, 80, 0.15);
+      }
+
+      /* Material Icons - Simplified CSS */
+      .material-icons,
+      .material-icons {
+        font-family: 'Material Icons' !important;
+        font-weight: normal;
+        font-style: normal;
+        font-size: 24px;
+        line-height: 1;
+        letter-spacing: normal;
+        text-transform: none;
+        display: inline-block;
+        white-space: nowrap;
+        word-wrap: normal;
+        direction: ltr;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+        font-feature-settings: 'liga';
+      }
+
+      /* Status Colors matching Flutter app */
+      .status-active {
+        background: rgba(16, 185, 129, 0.1);
+        color: #10b981;
+        border: 1px solid rgba(16, 185, 129, 0.3);
+      }
+
+      .status-warning {
+        background: rgba(245, 158, 11, 0.1);
+        color: #f59e0b;
+        border: 1px solid rgba(245, 158, 11, 0.3);
+      }
+
+      .status-danger {
+        background: rgba(239, 68, 68, 0.1);
+        color: #ef4444;
+        border: 1px solid rgba(239, 68, 68, 0.3);
+      }
+
+      /* Scrollbar styling */
+      .custom-scrollbar::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+
+      .custom-scrollbar::-webkit-scrollbar-track {
+        background: #F5F7FA;
+        border-radius: 3px;
+      }
+
+      .custom-scrollbar::-webkit-scrollbar-thumb {
+        background: #2C3E50;
+        border-radius: 3px;
+      }
+
+      .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+        background: #1A252F;
+      }
+
+      .dark .custom-scrollbar::-webkit-scrollbar-track {
+        background: #1A252F;
+      }
+    </style>
+</head>
+<body class="bg-[#F5F7FA] dark:bg-[#1A252F] text-gray-900 dark:text-gray-100">
+  <div class="flex h-screen flex-col">
+    <header class="fixed top-0 left-0 right-0 z-40 bg-[#2C3E50] shadow-lg">
+      <div class="flex h-16 items-center justify-between px-6">
+        <div class="flex items-center gap-3">
+          <div class="tanaqul-icon-box">
+            <span class="material-icons text-white text-2xl">directions_bus</span>
+          </div>
+          <div>
+            <h1 class="text-xl font-bold text-white" data-i18n="header.title">تنقّل</h1>
+            <p class="text-xs text-white/70" data-i18n="header.subtitle">نظام النقل الذكي</p>
+          </div>
+        </div>
+
+        <nav class="hidden lg:flex items-center gap-1">
+          <a href="{% url 'admin-dashboard' %}" class="flex items-center gap-2 px-4 py-2 rounded-xl text-white/80 hover:bg-white/10 hover:text-white transition-all">
+            <span class="material-icons text-xl">dashboard</span>
+            <span data-i18n="header.navigation.dashboard">لوحة التحكم</span>
+          </a>
+          <a href="{% url 'manage-buses' %}" class="flex items-center gap-2 px-4 py-2 rounded-xl text-white/80 hover:bg-white/10 hover:text-white transition-all">
+            <span class="material-icons text-xl">directions_bus</span>
+            <span data-i18n="header.navigation.buses">الحافلات</span>
+          </a>
+          <a href="{% url 'manage-routes' %}" class="flex items-center gap-2 px-4 py-2 rounded-xl text-white/80 hover:bg-white/10 hover:text-white transition-all">
+            <span class="material-icons text-xl">route</span>
+            <span data-i18n="header.navigation.routes">المسارات</span>
+          </a>
+          <a href="{% url 'manage-stops' %}" class="flex items-center gap-2 px-4 py-2 rounded-xl text-white/80 hover:bg-white/10 hover:text-white transition-all">
+            <span class="material-icons text-xl">location_on</span>
+            <span data-i18n="header.navigation.stops">المحطات</span>
+          </a>
+          <a href="{% url 'manage-drivers' %}" class="flex items-center gap-2 px-4 py-2 rounded-xl text-white/80 hover:bg-white/10 hover:text-white transition-all">
+            <span class="material-icons text-xl">person</span>
+            <span data-i18n="header.navigation.drivers">السائقين</span>
+          </a>
+        </nav>
+
+        <div class="flex items-center gap-4">
+          <!-- Dark Mode Toggle -->
+          <button id="theme-toggle" onclick="toggleDarkMode()" class="p-2 rounded-xl text-white/70 hover:bg-white/10 hover:text-white transition-all" aria-label="Toggle Dark Mode">
+            <span id="theme-icon-light" class="material-icons hidden dark:block">light_mode</span>
+            <span id="theme-icon-dark" class="material-icons block dark:hidden">dark_mode</span>
+          </button>
+          
+          <!-- Notifications Button with Dropdown -->
+          <div class="relative" id="notifications-container">
+            <button onclick="toggleNotifications()" class="p-2 rounded-xl text-white/70 hover:bg-white/10 hover:text-white transition-all relative" aria-label="Notifications">
+              <span class="material-icons">notifications</span>
+              <span id="notification-badge" class="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs font-bold rounded-full flex items-center justify-center hidden">0</span>
+            </button>
+            
+            <!-- Notifications Dropdown -->
+            <div id="notifications-dropdown" class="hidden absolute left-0 top-full mt-2 w-80 bg-white dark:bg-[#34495E] rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden z-50">
+              <div class="bg-[#2C3E50] text-white px-4 py-3 flex items-center justify-between">
+                <span class="font-semibold">الإشعارات</span>
+                <span id="notification-count" class="bg-red-500 px-2 py-0.5 rounded-full text-xs">0</span>
+              </div>
+              <div id="notifications-list" class="max-h-80 overflow-y-auto">
+                <div class="p-4 text-center text-gray-500">
+                  <span class="material-icons text-4xl mb-2 opacity-50">notifications_off</span>
+                  <p>لا توجد إشعارات</p>
+                </div>
+              </div>
+              <div class="border-t border-gray-200 dark:border-gray-700 p-2">
+                <a href="{% url 'manage-buses' %}" class="block text-center text-sm text-[#2C3E50] dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg py-2">
+                  عرض كل التنبيهات
+                </a>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Settings/Profile Button with Dropdown -->
+          <div class="relative" id="profile-container">
+            <button onclick="toggleProfileMenu()" class="p-2 rounded-xl text-white/70 hover:bg-white/10 hover:text-white transition-all" aria-label="Settings">
+              <span class="material-icons">settings</span>
+            </button>
+            
+            <!-- Profile Dropdown -->
+            <div id="profile-dropdown" class="hidden absolute left-0 top-full mt-2 w-72 bg-white dark:bg-[#34495E] rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden z-50">
+              <!-- Profile Header -->
+              <div class="bg-gradient-to-br from-[#2C3E50] to-[#1A252F] p-4">
+                <div class="flex items-center gap-3">
+                  <div class="w-14 h-14 bg-white/20 rounded-full flex items-center justify-center">
+                    <span class="material-icons text-white text-2xl">person</span>
+                  </div>
+                  <div>
+                    <p class="text-white font-bold text-lg">{{ user.username|default:'مدير' }}</p>
+                    <p class="text-white/70 text-sm">{{ user.email|default:'admin@tanaqul.com' }}</p>
+                  </div>
+                </div>
+              </div>
+              
+              <!-- Profile Info -->
+              <div class="p-4 space-y-3">
+                <div class="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-xl">
+                  <span class="material-icons text-[#2C3E50] dark:text-white">badge</span>
+                  <div>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">الصلاحية</p>
+                    <p class="text-sm font-semibold text-[#2C3E50] dark:text-white">
+                      {% if user.is_superuser %}مدير عام{% elif user.is_staff %}مشرف{% else %}مستخدم{% endif %}
+                    </p>
+                  </div>
+                </div>
+                
+                <div class="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-xl">
+                  <span class="material-icons text-[#2C3E50] dark:text-white">calendar_today</span>
+                  <div>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">تاريخ الانضمام</p>
+                    <p class="text-sm font-semibold text-[#2C3E50] dark:text-white">{{ user.date_joined|date:"Y/m/d"|default:'غير محدد' }}</p>
+                  </div>
+                </div>
+                
+                <div class="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-xl">
+                  <span class="material-icons text-[#2C3E50] dark:text-white">login</span>
+                  <div>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">آخر تسجيل دخول</p>
+                    <p class="text-sm font-semibold text-[#2C3E50] dark:text-white">{{ user.last_login|date:"Y/m/d H:i"|default:'غير محدد' }}</p>
+                  </div>
+                </div>
+              </div>
+              
+              <!-- Actions -->
+              <div class="border-t border-gray-200 dark:border-gray-700 p-3 space-y-2">
+                <a href="/admin/auth/user/{{ user.id }}/change/" class="flex items-center gap-3 px-3 py-2 text-[#2C3E50] dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors">
+                  <span class="material-icons text-lg">edit</span>
+                  <span class="text-sm">تعديل الملف الشخصي</span>
+                </a>
+                <a href="/admin/auth/user/{{ user.id }}/password/" class="flex items-center gap-3 px-3 py-2 text-[#2C3E50] dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors">
+                  <span class="material-icons text-lg">lock</span>
+                  <span class="text-sm">تغيير كلمة المرور</span>
+                </a>
+                <a href="/admin/" class="flex items-center gap-3 px-3 py-2 text-[#2C3E50] dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors">
+                  <span class="material-icons text-lg">admin_panel_settings</span>
+                  <span class="text-sm">لوحة الإدارة المتقدمة</span>
+                </a>
+              </div>
+            </div>
+          </div>
+          
+          <div class="flex items-center gap-1 bg-white/10 rounded-xl p-1">
+            <button onclick="setLanguage('ar')" id="lang-ar" class="px-3 py-1 rounded-lg text-sm font-medium transition-all language-btn active">عربي</button>
+            <button onclick="setLanguage('en')" id="lang-en" class="px-3 py-1 rounded-lg text-sm font-medium transition-all language-btn text-white/70">English</button>
+          </div>
+          <div class="w-px h-6 bg-white/20"></div>
+          
+          <!-- User Info & Logout -->
+          <div class="flex items-center gap-3">
+            <div class="hidden sm:block text-left">
+              <p class="text-sm font-medium text-white">{{ user.username|default:'مدير' }}</p>
+              <p class="text-xs text-white/60">مدير النظام</p>
+            </div>
+            <a href="/accounts/logout/" class="flex items-center gap-2 px-4 py-2 rounded-xl bg-red-500/20 text-red-300 hover:bg-red-500/30 transition-all">
+              <span class="material-icons text-xl">logout</span>
+              <span class="text-sm font-medium hidden sm:inline" data-i18n="header.logout">خروج</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 overflow-y-auto mt-16 bg-[#F5F7FA] dark:bg-[#1A252F] custom-scrollbar">
+      <div class="p-6">
+        {% block content %}{% endblock content %}
+      </div>
+    </main>
+  </div>
+
+  <script src="{% static 'js/localization.js' %}"></script>
+  <script>
+    // Dark Mode Toggle Function
+    function toggleDarkMode() {
+      const html = document.documentElement;
+      const isDark = html.classList.toggle('dark');
+      localStorage.setItem('darkMode', isDark ? 'dark' : 'light');
+      updateThemeIcon(isDark);
+    }
+
+    function updateThemeIcon(isDark) {
+      const lightIcon = document.getElementById('theme-icon-light');
+      const darkIcon = document.getElementById('theme-icon-dark');
+      if (isDark) {
+        lightIcon?.classList.remove('hidden');
+        lightIcon?.classList.add('block');
+        darkIcon?.classList.add('hidden');
+        darkIcon?.classList.remove('block');
+      } else {
+        lightIcon?.classList.add('hidden');
+        lightIcon?.classList.remove('block');
+        darkIcon?.classList.remove('hidden');
+        darkIcon?.classList.add('block');
+      }
+    }
+
+    // Initialize dark mode from localStorage
+    function initDarkMode() {
+      const savedMode = localStorage.getItem('darkMode');
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const isDark = savedMode === 'dark' || (!savedMode && prefersDark);
+      
+      if (isDark) {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+      updateThemeIcon(isDark);
+    }
+
+    // Run on page load
+    initDarkMode();
+    
+    // دالة تبديل قائمة البروفايل
+    function toggleProfileMenu() {
+      const dropdown = document.getElementById('profile-dropdown');
+      const notifDropdown = document.getElementById('notifications-dropdown');
+      // إغلاق قائمة الإشعارات إذا كانت مفتوحة
+      if (notifDropdown) notifDropdown.classList.add('hidden');
+      dropdown.classList.toggle('hidden');
+    }
+    
+    // إغلاق قائمة البروفايل عند الضغط خارجها
+    document.addEventListener('click', function(e) {
+      const profileContainer = document.getElementById('profile-container');
+      const profileDropdown = document.getElementById('profile-dropdown');
+      if (profileContainer && profileDropdown && !profileContainer.contains(e.target)) {
+        profileDropdown.classList.add('hidden');
+      }
+    });
+
+    function setLanguage(lang) {
+      if (window.i18n && window.i18n.ready) {
+        window.i18n.applyLanguage(lang);
+      } else if (window.i18n) {
+        // Wait for translations to load
+        const checkReady = setInterval(() => {
+          if (window.i18n.ready) {
+            clearInterval(checkReady);
+            window.i18n.applyLanguage(lang);
+          }
+        }, 50);
+      }
+    }
+
+    // Wait for translations to be ready
+    function waitForTranslations(callback) {
+      if (window.i18n && window.i18n.ready) {
+        callback();
+      } else {
+        const checkReady = setInterval(() => {
+          if (window.i18n && window.i18n.ready) {
+            clearInterval(checkReady);
+            callback();
+          }
+        }, 50);
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      waitForTranslations(() => {
+        const savedLang = localStorage.getItem('language') || 'ar';
+        window.i18n.applyLanguage(savedLang);
+      });
+      
+      // تحميل الإشعارات
+      fetchNotifications();
+      // تحديث الإشعارات كل 30 ثانية
+      setInterval(fetchNotifications, 30000);
+    });
+    
+    // دالة تبديل قائمة الإشعارات
+    function toggleNotifications() {
+      const dropdown = document.getElementById('notifications-dropdown');
+      dropdown.classList.toggle('hidden');
+    }
+    
+    // إغلاق القائمة عند الضغط خارجها
+    document.addEventListener('click', function(e) {
+      const container = document.getElementById('notifications-container');
+      const dropdown = document.getElementById('notifications-dropdown');
+      if (container && dropdown && !container.contains(e.target)) {
+        dropdown.classList.add('hidden');
+      }
+    });
+    
+    // جلب الإشعارات من API
+    async function fetchNotifications() {
+      try {
+        const response = await fetch('/api/alerts/');
+        const data = await response.json();
+        const alerts = Array.isArray(data) ? data : (data.results || []);
+        
+        // فلترة التنبيهات غير المحلولة
+        const activeAlerts = alerts.filter(a => !a.is_resolved);
+        
+        // تحديث الـ badge
+        const badge = document.getElementById('notification-badge');
+        const countSpan = document.getElementById('notification-count');
+        
+        if (activeAlerts.length > 0) {
+          badge.textContent = activeAlerts.length > 9 ? '9+' : activeAlerts.length;
+          badge.classList.remove('hidden');
+          countSpan.textContent = activeAlerts.length;
+        } else {
+          badge.classList.add('hidden');
+          countSpan.textContent = '0';
+        }
+        
+        // تحديث القائمة
+        const list = document.getElementById('notifications-list');
+        if (activeAlerts.length > 0) {
+          list.innerHTML = activeAlerts.slice(0, 5).map(alert => {
+            const busId = alert.bus ? (alert.bus.license_plate || alert.bus.bus_id) : 'غير معروف';
+            const alertType = alert.alert_type === 'OFF_ROUTE' ? 'خارج المسار' : 
+                             alert.alert_type === 'DELAYED' ? 'متأخر' : alert.alert_type;
+            const time = alert.created_at ? new Date(alert.created_at).toLocaleTimeString('ar-SA', {hour: '2-digit', minute: '2-digit'}) : '';
+            
+            return `
+              <div class="p-3 border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+                <div class="flex items-start gap-3">
+                  <div class="w-10 h-10 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center flex-shrink-0">
+                    <span class="material-icons text-red-500 text-lg">warning</span>
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <p class="font-medium text-gray-900 dark:text-white text-sm">حافلة: ${busId}</p>
+                    <p class="text-xs text-red-500 font-medium">${alertType}</p>
+                    <p class="text-xs text-gray-400 mt-1">${time}</p>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('');
+        } else {
+          list.innerHTML = `
+            <div class="p-6 text-center text-gray-500">
+              <span class="material-icons text-4xl mb-2 opacity-50 text-green-500">check_circle</span>
+              <p class="font-medium">لا توجد تنبيهات</p>
+              <p class="text-xs text-gray-400 mt-1">كل شيء يعمل بشكل طبيعي</p>
+            </div>
+          `;
+        }
+      } catch (error) {
+        console.error('Error fetching notifications:', error);
+      }
+    }
+  </script>
+
+  <!-- Leaflet JavaScript -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" 
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+</body>
+</html>

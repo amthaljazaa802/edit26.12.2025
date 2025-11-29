@@ -1,0 +1,406 @@
+{% extends 'admin_dashboard.html' %}
+{% load static %}
+
+{% block content %}
+<div class="space-y-6">
+    <!-- Page Header - تنقّل style -->
+    <div class="tanaqul-card p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div class="flex items-center gap-4">
+                <div class="tanaqul-icon-box-light">
+                    <span class="material-icons text-[#2C3E50] text-3xl">dashboard</span>
+                </div>
+                <div>
+                    <h2 class="text-2xl font-bold text-[#2C3E50] dark:text-white" data-i18n="dashboard.title">لوحة التحكم</h2>
+                    <p class="text-gray-500 dark:text-gray-400 mt-1" data-i18n="dashboard.subtitle">نظرة عامة على النظام</p>
+                </div>
+            </div>
+            <div class="flex gap-3">
+                <button id="refresh-btn" onclick="refreshDashboard()" class="tanaqul-btn">
+                    <span class="material-icons text-xl">refresh</span>
+                    <span data-i18n="dashboard.buttons.refresh">تحديث</span>
+                </button>
+                <span id="last-update" class="flex items-center gap-2 px-4 py-2 bg-[#F5F7FA] dark:bg-[#34495E] text-[#2C3E50] dark:text-gray-300 rounded-xl text-sm font-medium">
+                    <span class="material-icons text-lg">schedule</span>
+                    <span>الآن</span>
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Key Metrics Grid - تنقّل style -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6" id="metrics-content">
+        <!-- Metric Card 1 -->
+        <div class="tanaqul-card p-6">
+            <div class="flex items-center gap-4">
+                <div class="tanaqul-icon-box-light">
+                    <span class="material-icons text-[#2C3E50] text-2xl">directions_bus</span>
+                </div>
+                <div>
+                    <p class="text-gray-500 dark:text-gray-400 text-sm font-medium" data-i18n="dashboard.metrics.totalBuses">إجمالي الحافلات</p>
+                    <p class="text-2xl font-bold text-[#2C3E50] dark:text-white mt-1">--</p>
+                    <p class="text-xs text-gray-400 mt-1" data-i18n="dashboard.metrics.activeCount">0 نشطة</p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Metric Card 2 -->
+        <div class="tanaqul-card p-6">
+            <div class="flex items-center gap-4">
+                <div class="w-[50px] h-[50px] bg-blue-100 dark:bg-blue-900/30 rounded-xl flex items-center justify-center">
+                    <span class="material-icons text-blue-500 text-2xl">route</span>
+                </div>
+                <div>
+                    <p class="text-gray-500 dark:text-gray-400 text-sm font-medium" data-i18n="dashboard.metrics.routes">المسارات</p>
+                    <p class="text-2xl font-bold text-blue-500 mt-1">--</p>
+                    <p class="text-xs text-gray-400 mt-1" data-i18n="dashboard.metrics.routeCount">0 طريق نشط</p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Metric Card 3 -->
+        <div class="tanaqul-card p-6">
+            <div class="flex items-center gap-4">
+                <div class="w-[50px] h-[50px] bg-green-100 dark:bg-green-900/30 rounded-xl flex items-center justify-center">
+                    <span class="material-icons text-green-500 text-2xl">check_circle</span>
+                </div>
+                <div>
+                    <p class="text-gray-500 dark:text-gray-400 text-sm font-medium" data-i18n="dashboard.metrics.activeBuses">حافلات نشطة</p>
+                    <p class="text-2xl font-bold text-green-500 mt-1">--</p>
+                    <p class="text-xs text-gray-400 mt-1" data-i18n="dashboard.metrics.stopCount">0 محطة متاحة</p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Metric Card 4 -->
+        <div class="tanaqul-card p-6">
+            <div class="flex items-center gap-4">
+                <div class="w-[50px] h-[50px] bg-orange-100 dark:bg-orange-900/30 rounded-xl flex items-center justify-center">
+                    <span class="material-icons text-orange-500 text-2xl">warning</span>
+                </div>
+                <div>
+                    <p class="text-gray-500 dark:text-gray-400 text-sm font-medium" data-i18n="dashboard.metrics.alerts">التنبيهات</p>
+                    <p class="text-2xl font-bold text-orange-500 mt-1">--</p>
+                    <p class="text-xs text-gray-400 mt-1" data-i18n="dashboard.metrics.alertCount">0 تنبيه نشط</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Live Bus Tracking Map - تنقّل style -->
+    <div class="tanaqul-card overflow-hidden">
+        <div class="tanaqul-header flex items-center justify-between">
+            <h3 class="text-lg font-bold text-white flex items-center gap-3">
+                <span class="material-icons">map</span>
+                <span>تتبع الحافلات المباشر</span>
+            </h3>
+            <div class="flex items-center gap-2">
+                <span id="ws-status" class="flex items-center gap-2 text-sm text-white/70">
+                    <span class="w-2 h-2 bg-white/50 rounded-full"></span>
+                    <span>غير متصل</span>
+                </span>
+            </div>
+        </div>
+        <div class="relative" style="height: 500px; width: 100%;">
+            <div id="live-tracking-map" style="height: 100%; width: 100%; position: absolute; top: 0; left: 0;"></div>
+            <div id="map-loading" class="absolute inset-0 flex items-center justify-center bg-[#F5F7FA] dark:bg-[#1A252F]" style="z-index: 1000;">
+                <div class="text-center">
+                    <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-[#2C3E50] mx-auto mb-3"></div>
+                    <p class="text-gray-500 dark:text-gray-400">جاري تحميل الخريطة...</p>
+                </div>
+            </div>
+        </div>
+        <!-- Map Legend -->
+        <div class="p-4 bg-[#F5F7FA] dark:bg-[#1A252F] border-t border-gray-100 dark:border-gray-800">
+            <div class="flex flex-wrap items-center justify-center gap-6 text-sm">
+                <div class="flex items-center gap-2">
+                    <div class="w-3 h-3 bg-green-500 rounded-full"></div>
+                    <span class="text-[#2C3E50] dark:text-gray-300 font-medium">نشط</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="w-3 h-3 bg-orange-500 rounded-full"></div>
+                    <span class="text-[#2C3E50] dark:text-gray-300 font-medium">متأخر</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="w-3 h-3 bg-red-500 rounded-full"></div>
+                    <span class="text-[#2C3E50] dark:text-gray-300 font-medium">خارج المسار</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="w-3 h-3 bg-gray-400 rounded-full"></div>
+                    <span class="text-[#2C3E50] dark:text-gray-300 font-medium">غير نشط</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Active Alerts Section - تنقّل style -->
+    <div class="tanaqul-card p-6">
+        <div class="flex items-center justify-between mb-6">
+            <h3 class="text-lg font-bold text-[#2C3E50] dark:text-white flex items-center gap-3">
+                <span class="material-icons text-orange-500">notifications_active</span>
+                <span data-i18n="dashboard.alerts.title">التنبيهات النشطة</span>
+            </h3>
+            <span class="text-sm text-gray-400 font-medium" data-i18n="dashboard.alerts.liveUpdate">تحديث مباشر</span>
+        </div>
+        <div id="active-alerts-container" class="space-y-3">
+            <div class="text-center py-8 text-gray-400">
+                <span class="material-icons text-4xl mb-3 text-green-500">check_circle</span>
+                <p class="font-medium" data-i18n="dashboard.alerts.noAlerts">لا توجد تنبيهات</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Real-Time Bus Status Table - تنقّل style -->
+    <div class="tanaqul-card overflow-hidden">
+        <div class="tanaqul-header">
+            <h3 class="text-lg font-bold text-white flex items-center gap-3">
+                <span class="material-icons">live_tv</span>
+                <span data-i18n="dashboard.table.title">حالة الحافلات</span>
+            </h3>
+        </div>
+        <div class="overflow-x-auto max-h-[600px] overflow-y-auto custom-scrollbar">
+            <table class="w-full">
+                <thead class="bg-[#F5F7FA] dark:bg-[#1A252F] border-b border-gray-200 dark:border-gray-700 sticky top-0 z-10">
+                    <tr>
+                        <th class="px-6 py-4 text-right text-xs font-bold text-[#2C3E50] dark:text-gray-300 uppercase tracking-wide">
+                            <span data-i18n="dashboard.table.busId">رقم الحافلة</span>
+                        </th>
+                        <th class="px-6 py-4 text-right text-xs font-bold text-[#2C3E50] dark:text-gray-300 uppercase tracking-wide">
+                            <span data-i18n="dashboard.table.licensePlate">رقم اللوحة</span>
+                        </th>
+                        <th class="px-6 py-4 text-right text-xs font-bold text-[#2C3E50] dark:text-gray-300 uppercase tracking-wide">
+                            <span data-i18n="dashboard.table.route">المسار</span>
+                        </th>
+                        <th class="px-6 py-4 text-right text-xs font-bold text-[#2C3E50] dark:text-gray-300 uppercase tracking-wide">
+                            <span data-i18n="dashboard.table.status">الحالة</span>
+                        </th>
+                        <th class="px-6 py-4 text-right text-xs font-bold text-[#2C3E50] dark:text-gray-300 uppercase tracking-wide">
+                            <span data-i18n="dashboard.table.speed">السرعة</span>
+                        </th>
+                        <th class="px-6 py-4 text-right text-xs font-bold text-[#2C3E50] dark:text-gray-300 uppercase tracking-wide">
+                            <span data-i18n="dashboard.table.lastUpdate">آخر تحديث</span>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-700 bg-white dark:bg-[#34495E]" id="bus-status-table-body">
+                    <tr>
+                        <td colspan="6" class="px-6 py-8 text-center text-gray-400">
+                            <span data-i18n="dashboard.table.loading">جاري التحميل...</span>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Custom Scrollbar Styles - تنقّل theme -->
+    <style>
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #F5F7FA;
+            border-radius: 3px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #2C3E50;
+            border-radius: 3px;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #1A252F;
+        }
+        
+        /* Firefox */
+        .custom-scrollbar {
+            scrollbar-width: thin;
+            scrollbar-color: #2C3E50 #F5F7FA;
+        }
+
+        .dark .custom-scrollbar::-webkit-scrollbar-track {
+            background: #1A252F;
+        }
+
+        /* Leaflet map RTL support */
+        .leaflet-container {
+            direction: ltr !important;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Ensure map container has explicit height */
+        #live-tracking-map {
+            height: 100% !important;
+            width: 100% !important;
+            position: absolute !important;
+            top: 0;
+            left: 0;
+            background-color: #F5F7FA;
+            z-index: 1;
+        }
+
+        /* Dark mode for map container */
+        .dark #live-tracking-map {
+            background-color: #1A252F;
+        }
+
+        /* Loading spinner */
+        #map-loading {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 1000;
+            background-color: rgba(243, 244, 246, 0.95);
+        }
+
+        .dark #map-loading {
+            background-color: rgba(30, 41, 59, 0.95);
+        }
+
+        /* Leaflet specific fixes */
+        .leaflet-tile {
+            max-width: none !important;
+            max-height: none !important;
+        }
+
+        /* Pulse animation for active bus markers */
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+                transform: scale(1);
+            }
+            50% {
+                opacity: 0.5;
+                transform: scale(1.2);
+            }
+        }
+
+        /* Bus marker custom styles */
+        .bus-marker, .bus-marker-custom {
+            background: transparent !important;
+            border: none !important;
+        }
+
+        /* Leaflet popup RTL - تنقّل style */
+        .leaflet-popup-content-wrapper {
+            border-radius: 12px !important;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.2) !important;
+            padding: 0 !important;
+            overflow: hidden !important;
+        }
+        
+        .leaflet-popup-content {
+            margin: 0 !important;
+            width: auto !important;
+        }
+        
+        .leaflet-popup-tip {
+            background: white !important;
+        }
+        
+        .bus-popup-custom .leaflet-popup-content-wrapper {
+            border-radius: 12px !important;
+        }
+        
+        /* Pulse animation for active buses */
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.6; transform: scale(1.3); }
+        }
+
+        /* Leaflet controls positioning */
+        .leaflet-control-zoom {
+            border: 2px solid rgba(0,0,0,0.2) !important;
+            border-radius: 8px !important;
+        }
+
+        .leaflet-control-zoom a {
+            width: 36px !important;
+            height: 36px !important;
+            line-height: 36px !important;
+            font-size: 20px !important;
+        }
+    </style>
+</div>
+
+<!-- Load Leaflet before dashboard.js -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" 
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" 
+        crossorigin=""></script>
+
+<script>
+    // Emergency map initialization - directly in HTML
+    console.log('🚨 Emergency map init starting...');
+    console.log('Leaflet loaded?', typeof L !== 'undefined');
+    
+    document.addEventListener('DOMContentLoaded', function() {
+        setTimeout(function() {
+            console.log('Checking map container...');
+            const mapDiv = document.getElementById('live-tracking-map');
+            const loadingDiv = document.getElementById('map-loading');
+            
+            if (!mapDiv) {
+                console.error('Map div not found!');
+                return;
+            }
+            
+            if (typeof L === 'undefined') {
+                console.error('Leaflet not loaded!');
+                if (loadingDiv) {
+                    loadingDiv.innerHTML = '<div class="text-center"><p class="text-red-500">Leaflet not loaded</p></div>';
+                }
+                return;
+            }
+            
+            try {
+                console.log('Creating map NOW...');
+                // اللاذقية - Lattakia coordinates
+                window.liveMap = L.map('live-tracking-map').setView([35.5311, 35.7795], 13);
+                
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '© OpenStreetMap'
+                }).addTo(window.liveMap);
+                
+                L.marker([35.5311, 35.7795])
+                    .addTo(window.liveMap)
+                    .bindPopup('اللاذقية')
+                    .openPopup();
+                
+                setTimeout(function() {
+                    if (loadingDiv) loadingDiv.style.display = 'none';
+                    window.liveMap.invalidateSize();
+                    console.log('✅ Emergency map ready!');
+                    
+                    // Load bus locations
+                    if (typeof fetchBusLocations === 'function') {
+                        console.log('🚌 Loading buses...');
+                        fetchBusLocations();
+                        setInterval(fetchBusLocations, 10000); // Update every 10 seconds
+                    } else {
+                        console.log('⚠️ fetchBusLocations not available yet, will retry...');
+                        setTimeout(function() {
+                            if (typeof fetchBusLocations === 'function') {
+                                fetchBusLocations();
+                                setInterval(fetchBusLocations, 10000);
+                            }
+                        }, 2000);
+                    }
+                }, 1000);
+                
+            } catch(err) {
+                console.error('Emergency map error:', err);
+                if (loadingDiv) {
+                    loadingDiv.innerHTML = '<div class="text-center text-red-500"><p>' + err.message + '</p></div>';
+                }
+            }
+        }, 2000);
+    });
+</script>
+
+<script src="{% static 'js/dashboard.js' %}"></script>
+{% endblock content %}
