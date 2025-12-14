@@ -38,12 +38,14 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "startNativeService" -> {
                     val api = call.argument<String>("api_base_url")
-                    val token = call.argument<String>("auth_token")
+                    val token = call.argument<String>("driver_token")
                     val busId = call.argument<Int>("bus_id") ?: -1
+                    val deviceId = call.argument<String>("device_id")
                     val intent = Intent(this, MyForegroundService::class.java).apply {
                         putExtra("api_base_url", api)
-                        putExtra("auth_token", token)
+                        putExtra("driver_token", token)
                         putExtra("bus_id", busId)
+                        putExtra("device_id", deviceId)
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         ContextCompat.startForegroundService(this, intent)

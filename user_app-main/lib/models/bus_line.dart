@@ -93,13 +93,18 @@ class BusLine {
               )
               .toList();
 
-    // Build path from ordered stops or use provided path
-    final pathList = orderedStops.isNotEmpty
-        ? orderedStops.map((stop) => stop.position).toList()
-        : (json['path'] as List<dynamic>?)
-                  ?.map((point) => LatLng(point['lat'], point['lng']))
-                  .toList() ??
-              [];
+    // Prefer explicit path from API (higher fidelity). Fallback to ordered stops then legacy stops.
+    List<LatLng> pathList =
+        (json['path'] as List<dynamic>?)
+            ?.map((point) => LatLng(point['lat'], point['lng']))
+            .toList() ??
+        [];
+
+    if (pathList.isEmpty && orderedStops.isNotEmpty) {
+      pathList = orderedStops.map((stop) => stop.position).toList();
+    } else if (pathList.isEmpty && stopsList.isNotEmpty) {
+      pathList = stopsList.map((s) => s.position).toList();
+    }
 
     return BusLine(
       id: routeId,

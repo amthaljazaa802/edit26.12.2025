@@ -4,14 +4,36 @@
       "title": "BusTrack",
       "subtitle": "نظام إدارة النقل",
       "navigation": {
-    "dashboard": "لوحة التحكم",
-    "buses": "الحافلات",
-    "routes": "المسارات",
-    "stops": "المحطات",
-    "drivers": "السائقون",
-    "reports": "التقارير"
+        "dashboard": "لوحة التحكم",
+        "buses": "الحافلات",
+        "routes": "المسارات",
+        "stops": "المحطات",
+        "drivers": "السائقين",
+        "complaints": "الشكاوي",
+        "reports": "التقارير"
       },
-      "logout": "خروج"
+      "logout": "خروج",
+      "profile": {
+        "role": "الصلاحية",
+        "admin": "مدير عام",
+        "supervisor": "مشرف",
+        "user": "مستخدم",
+        "joinDate": "تاريخ الانضمام",
+        "lastLogin": "آخر تسجيل دخول",
+        "editProfile": "تعديل الملف الشخصي",
+        "changePassword": "تغيير كلمة المرور",
+        "advancedAdmin": "لوحة الإدارة المتقدمة",
+        "notSpecified": "غير محدد"
+      },
+      "notifications": {
+        "title": "الإشعارات",
+        "noNotifications": "لا توجد إشعارات",
+        "viewAll": "عرض كل التنبيهات"
+      },
+      "language": {
+        "arabic": "عربي",
+        "english": "English"
+      }
     },
     "dashboard": {
       "title": "لوحة التحكم",
@@ -73,6 +95,18 @@
         "loadData": "خطأ في جلب البيانات",
         "loadBuses": "خطأ في تحميل بيانات الحافلات",
         "loadAlerts": "خطأ في تحميل التنبيهات"
+      },
+      "map": {
+        "title": "تتبع الحافلات المباشر",
+        "connected": "متصل مباشر",
+        "disconnected": "غير متصل",
+        "loading": "جاري تحميل الخريطة...",
+        "legend": {
+          "active": "نشط",
+          "delayed": "متأخر",
+          "offRoute": "خارج المسار",
+          "inactive": "غير نشط"
+        }
       }
     },
     "buses": {
@@ -150,7 +184,8 @@
       "cancel": "إلغاء",
       "edit": "تعديل",
       "delete": "حذف",
-      "na": "غير متوفر"
+      "na": "غير متوفر",
+      "savedSuccessfully": "تم الحفظ بنجاح"
     },
     "stops": {
       "title": "إدارة المحطات",
@@ -166,7 +201,26 @@
       },
       "map": {
         "title": "اختر موقع المحطة على الخريطة",
-        "instruction": "اضغط على الخريطة لاختيار الموقع"
+        "newStopTitle": "اختر موقع المحطة الجديدة",
+        "editTitle": "تعديل موقع المحطة",
+        "addTitle": "اختر موقع المحطة الجديدة",
+        "instruction": "اضغط على الخريطة لاختيار الموقع",
+        "clickToSelect": "اضغط على الخريطة لتحديد موقع المحطة",
+        "search": "بحث",
+        "searchPlaceholder": "ابحث عن منطقة... (مثال: الزراعة، شارع بغداد، الأونيسكو)"
+      },
+      "noStops": "لا توجد محطات حالياً",
+      "messages": {
+        "enterName": "الرجاء إدخال اسم المحطة",
+        "selectLocation": "الرجاء اختيار موقع على الخريطة",
+        "addSuccess": "تمت إضافة المحطة بنجاح",
+        "updateSuccess": "تم تحديث المحطة بنجاح",
+        "addedTitle": "تمت الإضافة!",
+        "updatedTitle": "تم التحديث!",
+        "saveError": "خطأ في حفظ المحطة",
+        "deleteSuccess": "تم حذف المحطة بنجاح",
+        "deletedTitle": "تم الحذف!",
+        "deleteError": "خطأ في حذف المحطة"
       },
       "form": {
         "title": "معلومات المحطة",
@@ -194,12 +248,29 @@
         "phone": "رقم الهاتف",
         "license": "رقم الرخصة",
         "bus": "الحافلة المخصصة",
+        "accessCode": "رمز الدخول",
         "status": "الحالة",
         "actions": "الإجراءات"
       },
       "status": {
         "active": "نشط",
-        "inactive": "غير نشط"
+        "inactive": "غير نشط",
+        "noBus": "بدون باص",
+        "notAssigned": "غير مخصص",
+        "notConnected": "لم يتصل بعد",
+        "lastActivity": "آخر نشاط:",
+        "since": "منذ",
+        "minute": "دقيقة",
+        "hour": "ساعة",
+        "day": "يوم",
+        "auto": "تلقائي"
+      },
+      "form": {
+        "namePlaceholder": "اسم السائق"
+      },
+      "messages": {
+        "deleteFailed": "فشل في حذف السائق",
+        "deleteError": "حدث خطأ أثناء الحذف"
       },
       "modal": {
         "title": "تأكيد الحذف",
@@ -214,14 +285,36 @@
       "title": "BusTrack",
       "subtitle": "Transportation Management System",
       "navigation": {
-    "dashboard": "Dashboard",
-    "buses": "Buses",
-    "routes": "Routes",
-    "stops": "Stops",
-    "drivers": "Drivers",
-    "reports": "Reports"
+        "dashboard": "Dashboard",
+        "buses": "Buses",
+        "routes": "Routes",
+        "stops": "Stops",
+        "drivers": "Drivers",
+        "complaints": "Complaints",
+        "reports": "Reports"
       },
-      "logout": "Logout"
+      "logout": "Logout",
+      "profile": {
+        "role": "Role",
+        "admin": "Admin",
+        "supervisor": "Supervisor",
+        "user": "User",
+        "joinDate": "Join Date",
+        "lastLogin": "Last Login",
+        "editProfile": "Edit Profile",
+        "changePassword": "Change Password",
+        "advancedAdmin": "Advanced Admin Panel",
+        "notSpecified": "Not specified"
+      },
+      "notifications": {
+        "title": "Notifications",
+        "noNotifications": "No notifications",
+        "viewAll": "View All Alerts"
+      },
+      "language": {
+        "arabic": "عربي",
+        "english": "English"
+      }
     },
     "dashboard": {
       "title": "Dashboard",
@@ -283,6 +376,18 @@
         "loadData": "Error fetching data",
         "loadBuses": "Error loading bus data",
         "loadAlerts": "Error loading alerts"
+      },
+      "map": {
+        "title": "Live Bus Tracking",
+        "connected": "Live Connected",
+        "disconnected": "Disconnected",
+        "loading": "Loading map...",
+        "legend": {
+          "active": "Active",
+          "delayed": "Delayed",
+          "offRoute": "Off Route",
+          "inactive": "Inactive"
+        }
       }
     },
     "buses": {
@@ -350,7 +455,8 @@
       "cancel": "Cancel",
       "edit": "Edit",
       "delete": "Delete",
-      "na": "N/A"
+      "na": "N/A",
+      "savedSuccessfully": "Saved successfully"
     },
     "stops": {
       "title": "Manage Stops",
@@ -366,7 +472,26 @@
       },
       "map": {
         "title": "Select stop location on map",
-        "instruction": "Click on the map to select location"
+        "newStopTitle": "Select new stop location",
+        "editTitle": "Edit stop location",
+        "addTitle": "Select new stop location",
+        "instruction": "Click on the map to select location",
+        "clickToSelect": "Click on the map to set stop location",
+        "search": "Search",
+        "searchPlaceholder": "Search for an area... (e.g., Downtown, Main Street)"
+      },
+      "noStops": "No stops currently",
+      "messages": {
+        "enterName": "Please enter the stop name",
+        "selectLocation": "Please select a location on the map",
+        "addSuccess": "Stop added successfully",
+        "updateSuccess": "Stop updated successfully",
+        "addedTitle": "Added!",
+        "updatedTitle": "Updated!",
+        "saveError": "Error saving stop",
+        "deleteSuccess": "Stop deleted successfully",
+        "deletedTitle": "Deleted!",
+        "deleteError": "Error deleting stop"
       },
       "form": {
         "title": "Stop Information",
@@ -394,12 +519,29 @@
         "phone": "Phone Number",
         "license": "License Number",
         "bus": "Assigned Bus",
+        "accessCode": "Access PIN",
         "status": "Status",
         "actions": "Actions"
       },
       "status": {
         "active": "Active",
-        "inactive": "Inactive"
+        "inactive": "Inactive",
+        "noBus": "No Bus",
+        "notAssigned": "Not Assigned",
+        "notConnected": "Not connected yet",
+        "lastActivity": "Last activity:",
+        "since": "",
+        "minute": "min ago",
+        "hour": "hours ago",
+        "day": "days ago",
+        "auto": "Auto"
+      },
+      "form": {
+        "namePlaceholder": "Driver name"
+      },
+      "messages": {
+        "deleteFailed": "Failed to delete driver",
+        "deleteError": "An error occurred while deleting"
       },
       "modal": {
         "title": "Confirm Delete",

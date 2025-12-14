@@ -21,7 +21,6 @@ samples, guidance on mobile development, and a full API reference.
 
 ```
 API_BASE_URL=https://api.example.com
-AUTH_TOKEN=your_token_here
 ```
 
 2. Run the app (Android on Windows):
@@ -63,5 +62,6 @@ setx PATH "%PATH%;%ANDROID_HOME%\\platform-tools"
 
 
 5. Security:
- - Do not commit `.env` with real secrets. Use `.env.example` as a template and CI secrets for production tokens.
+ - Do not commit `.env` with real secrets.
+ - Each driver logs in with a unique access code + bus ID. The backend issues a per-driver token and binds it to the first device that logs in. Clearing the binding for a driver in Django admin forces re-enrollment.
 

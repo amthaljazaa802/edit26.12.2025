@@ -27,6 +27,7 @@ class BusStopPopup extends StatefulWidget {
   final List<BusLine> allBusLines;
   final PopupController? popupController;
   final Function(String lineId)? onFilterByLine;
+  final Function(String busId)? onBusSelected;
 
   const BusStopPopup({
     Key? key,
@@ -35,6 +36,7 @@ class BusStopPopup extends StatefulWidget {
     required this.allBusLines,
     this.popupController,
     this.onFilterByLine,
+    this.onBusSelected,
   }) : super(key: key);
 
   @override
@@ -93,20 +95,31 @@ class _BusStopPopupState extends State<BusStopPopup> {
 
     // Calculate distance and arrival time for each bus
     final busInfoList = buses.map((bus) {
-      final distance = Geolocator.distanceBetween(
+      final double directDistance = Geolocator.distanceBetween(
         bus.position.latitude,
         bus.position.longitude,
         stop.position.latitude,
         stop.position.longitude,
       );
-      final minutes = _estimateArrivalTimeInMinutes(distance);
+
+      final double distanceAlongRoute = _distanceAlongRouteToStop(
+        bus,
+        stop,
+        directFallback: directDistance,
+      );
+
+      // Use actual bus speed if available and distance along the line to keep ordering circular
+      final minutes = _estimateArrivalTimeInMinutes(
+        distanceAlongRoute,
+        busSpeedKmh: bus.currentSpeed,
+      );
       final lineName = _getLineNameById(bus.lineId);
 
       return _BusArrivalInfo(
         bus: bus,
         lineName: lineName ?? 'خط غير معروف',
         arrivalMinutes: minutes,
-        distance: distance,
+        distance: distanceAlongRoute,
       );
     }).toList();
 
@@ -115,12 +128,99 @@ class _BusStopPopupState extends State<BusStopPopup> {
     return busInfoList.take(limit).toList();
   }
 
-  int _estimateArrivalTimeInMinutes(double distanceInMeters) {
-    const averageBusSpeedKmh = 25.0;
-    final speedMps = averageBusSpeedKmh * 1000 / 3600;
+  int _estimateArrivalTimeInMinutes(
+    double distanceInMeters, {
+    double busSpeedKmh = 0,
+  }) {
+    // استخدام السرعة الفعلية فقط - إذا الباص متوقف يرجع -1
+    if (busSpeedKmh < 1.0) return -1; // الباص متوقف
+    final speedMps = busSpeedKmh * 1000 / 3600;
     if (distanceInMeters < 50) return 0;
     final timeInSeconds = distanceInMeters / speedMps;
     return (timeInSeconds / 60).ceil();
+  }
+
+  // Keeps route order for circular lines when estimating distance to the target stop
+  double _distanceAlongRouteToStop(
+    Bus bus,
+    BusStop targetStop, {
+    required double directFallback,
+  }) {
+    try {
+      BusLine line;
+      try {
+        line = widget.allBusLines.firstWhere((l) => l.id == bus.lineId);
+      } catch (_) {
+        return directFallback;
+      }
+
+      final List<BusStop> stopsToUse = line.orderedStops.isNotEmpty
+          ? line.orderedStops
+                .map(
+                  (ls) => BusStop(
+                    id: ls.stopId,
+                    name: ls.stopName,
+                    latitude: ls.latitude,
+                    longitude: ls.longitude,
+                  ),
+                )
+                .toList()
+          : (line.stops.isEmpty ? <BusStop>[] : line.stops);
+
+      if (stopsToUse.isEmpty) return directFallback;
+
+      // Find nearest stop to bus to anchor the direction
+      int nearestIndex = 0;
+      double nearestDistance = double.infinity;
+      for (int i = 0; i < stopsToUse.length; i++) {
+        final stop = stopsToUse[i];
+        final d = Geolocator.distanceBetween(
+          bus.position.latitude,
+          bus.position.longitude,
+          stop.position.latitude,
+          stop.position.longitude,
+        );
+        if (d < nearestDistance) {
+          nearestDistance = d;
+          nearestIndex = i;
+        }
+      }
+
+      final List<BusStop> orderedStops = [
+        ...stopsToUse.sublist(nearestIndex),
+        ...stopsToUse.sublist(0, nearestIndex),
+      ];
+
+      double runningDistance = 0;
+      for (int i = 0; i < orderedStops.length; i++) {
+        final stop = orderedStops[i];
+        if (i == 0) {
+          runningDistance = Geolocator.distanceBetween(
+            bus.position.latitude,
+            bus.position.longitude,
+            stop.position.latitude,
+            stop.position.longitude,
+          );
+        } else {
+          final prev = orderedStops[i - 1];
+          runningDistance += Geolocator.distanceBetween(
+            prev.position.latitude,
+            prev.position.longitude,
+            stop.position.latitude,
+            stop.position.longitude,
+          );
+        }
+
+        if (stop.id == targetStop.id) {
+          return runningDistance;
+        }
+      }
+
+      // If the stop wasn't found for some reason, fallback to direct distance
+      return directFallback;
+    } catch (_) {
+      return directFallback;
+    }
   }
 
   String? _getLineNameById(String lineId) {
@@ -278,124 +378,156 @@ class _BusStopPopupState extends State<BusStopPopup> {
                           ),
                         ),
                         ..._upcomingBuses.map((busInfo) {
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF5F7FA),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: const Color(
-                                  0xFF2C3E50,
-                                ).withValues(alpha: 0.1),
+                          return InkWell(
+                            onTap: () {
+                              if (widget.onBusSelected != null) {
+                                widget.onBusSelected!(busInfo.bus.id);
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF5F7FA),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(
+                                    0xFF2C3E50,
+                                  ).withValues(alpha: 0.1),
+                                ),
                               ),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 36,
-                                  height: 36,
-                                  decoration: BoxDecoration(
-                                    color: const Color(
-                                      0xFF2C3E50,
-                                    ).withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Icon(
-                                    Icons.directions_bus,
-                                    color: Color(0xFF2C3E50),
-                                    size: 18,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        busInfo.lineName,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.bold,
-                                          color: Color(0xFF2C3E50),
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        'رقم: ${busInfo.bus.licensePlate}',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: Colors.grey[600],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                // Filter button
-                                if (widget.onFilterByLine != null)
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.filter_alt_outlined,
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      color: const Color(
+                                        0xFF2C3E50,
+                                      ).withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Icon(
+                                      Icons.directions_bus,
+                                      color: Color(0xFF2C3E50),
                                       size: 18,
                                     ),
-                                    onPressed: () {
-                                      widget.onFilterByLine!(
-                                        busInfo.bus.lineId,
-                                      );
-                                      if (widget.popupController != null) {
-                                        widget.popupController!.hideAllPopups();
-                                      }
-                                    },
-                                    tooltip: 'عزل هذا الخط',
-                                    color: const Color(0xFF2C3E50),
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(
-                                      minWidth: 32,
-                                      minHeight: 32,
-                                    ),
                                   ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: busInfo.arrivalMinutes == 0
-                                        ? Colors.green.withValues(alpha: 0.1)
-                                        : const Color(
-                                            0xFF2C3E50,
-                                          ).withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Text(
-                                        busInfo.arrivalMinutes == 0
-                                            ? 'وصل'
-                                            : '${busInfo.arrivalMinutes}',
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
-                                          color: busInfo.arrivalMinutes == 0
-                                              ? Colors.green
-                                              : const Color(0xFF2C3E50),
-                                        ),
-                                      ),
-                                      if (busInfo.arrivalMinutes > 0)
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
                                         Text(
-                                          'دقيقة',
+                                          busInfo.lineName,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF2C3E50),
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'رقم: ${busInfo.bus.licensePlate}',
                                           style: TextStyle(
-                                            fontSize: 9,
+                                            fontSize: 11,
                                             color: Colors.grey[600],
                                           ),
                                         ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                  // Filter button
+                                  if (widget.onFilterByLine != null)
+                                    Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Text(
+                                          'عزل',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                            color: Color(0xFF2C3E50),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        IconButton(
+                                          icon: const Icon(
+                                            Icons.filter_alt_outlined,
+                                            size: 18,
+                                          ),
+                                          onPressed: () {
+                                            widget.onFilterByLine!(
+                                              busInfo.bus.lineId,
+                                            );
+                                            if (widget.popupController !=
+                                                null) {
+                                              widget.popupController!
+                                                  .hideAllPopups();
+                                            }
+                                          },
+                                          tooltip: 'عزل هذا الخط',
+                                          color: const Color(0xFF2C3E50),
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 32,
+                                            minHeight: 32,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: busInfo.arrivalMinutes == 0
+                                          ? Colors.green.withValues(alpha: 0.1)
+                                          : busInfo.arrivalMinutes < 0
+                                          ? Colors.orange.withValues(alpha: 0.1)
+                                          : const Color(
+                                              0xFF2C3E50,
+                                            ).withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        Text(
+                                          busInfo.arrivalMinutes == 0
+                                              ? 'وصل'
+                                              : busInfo.arrivalMinutes < 0
+                                              ? 'متوقف'
+                                              : '${busInfo.arrivalMinutes}',
+                                          style: TextStyle(
+                                            fontSize: busInfo.arrivalMinutes < 0
+                                                ? 13
+                                                : 16,
+                                            fontWeight: FontWeight.bold,
+                                            color: busInfo.arrivalMinutes == 0
+                                                ? Colors.green
+                                                : busInfo.arrivalMinutes < 0
+                                                ? Colors.orange
+                                                : const Color(0xFF2C3E50),
+                                          ),
+                                        ),
+                                        if (busInfo.arrivalMinutes > 0)
+                                          Text(
+                                            'دقيقة',
+                                            style: TextStyle(
+                                              fontSize: 9,
+                                              color: Colors.grey[600],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           );
                         }).toList(),

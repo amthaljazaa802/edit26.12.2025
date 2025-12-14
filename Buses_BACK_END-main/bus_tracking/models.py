@@ -1,6 +1,9 @@
 # bus_tracking/models.py
 
 from django.db import models
+from django.utils import timezone
+import secrets
+from datetime import timedelta
 
 class Location(models.Model):
     """
@@ -90,6 +93,92 @@ class Driver(models.Model):
     def __str__(self):
         return f"{self.driver_name}" if not self.license_number else f"{self.driver_name} - {self.license_number}"
 
+
+class DriverAccessKey(models.Model):
+    """Stores secure login/access data for each driver including device binding."""
+    driver = models.OneToOneField(Driver, on_delete=models.CASCADE, related_name='access_key')
+    access_code = models.CharField(max_length=12, unique=True, help_text="رمز دخول السائق (PIN)")
+    api_token = models.CharField(max_length=64, unique=True, blank=True, null=True)
+    device_identifier = models.CharField(max_length=255, blank=True, null=True)
+    is_active = models.BooleanField(default=True)
+    last_login_at = models.DateTimeField(blank=True, null=True)
+    expires_at = models.DateTimeField(blank=True, null=True, help_text="تاريخ انتهاء الرمز")
+    rotated_at = models.DateTimeField(blank=True, null=True, help_text="تاريخ إصدار آخر رمز")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    SIMPLE_SEQUENCES = {
+        "0123", "1234", "2345", "3456", "4567", "5678", "6789", "7890",
+        "0987", "9876", "8765", "7654", "6543", "5432", "4321", "3210",
+    }
+
+    @classmethod
+    def _is_simple_pattern(cls, code: str) -> bool:
+        if len(set(code)) == 1:
+            return True
+        return code in cls.SIMPLE_SEQUENCES
+
+    @classmethod
+    def _generate_code(cls, length: int = 4) -> str:
+        digits = '0123456789'
+        return ''.join(secrets.choice(digits) for _ in range(length))
+
+    @classmethod
+    def issue_for_driver(cls, driver: Driver, validity_hours: int = 24) -> "DriverAccessKey":
+        """Generate a driver access code once; keep it stable afterwards."""
+        max_attempts = 20
+        code = None
+        for _ in range(max_attempts):
+            candidate = cls._generate_code(4)
+            if cls._is_simple_pattern(candidate):
+                continue
+            if not cls.objects.filter(access_code=candidate).exists():
+                code = candidate
+                break
+        if not code:
+            raise ValueError("لم يتمكن النظام من إنشاء رمز فريد، حاول مرة أخرى.")
+
+        access_key, created = cls.objects.get_or_create(
+            driver=driver,
+            defaults={
+                'access_code': code,
+                'expires_at': None,
+                'rotated_at': None,
+                'is_active': True,
+            },
+        )
+
+        if created:
+            return access_key
+
+        return access_key
+
+    @property
+    def is_expired(self) -> bool:
+        return False
+
+    def issue_token(self) -> str:
+        """Ensure the driver has a stable API token."""
+        if not self.api_token:
+            self.api_token = secrets.token_hex(32)
+            self.save(update_fields=['api_token'])
+        return self.api_token
+
+    def touch_login(self, device_id: str = None):
+        """Update last login timestamp and optionally bind/update the device ID."""
+        fields = ['last_login_at']
+        self.last_login_at = timezone.now()
+        if device_id and not self.device_identifier:
+            self.device_identifier = device_id
+            fields.append('device_identifier')
+        elif device_id and self.device_identifier != device_id:
+            # Don't update automatically; caller should validate before calling
+            pass
+        self.save(update_fields=fields)
+
+    def __str__(self):
+        return f"AccessKey for {self.driver.driver_name}"
+
 class BusLocationLog(models.Model):
     """
     Represents a historical log of bus locations.
@@ -121,3 +210,43 @@ class Alert(models.Model):
 
     def __str__(self):
         return f"Alert for Bus {self.bus}: {self.message}"
+
+
+class Complaint(models.Model):
+    """
+    Represents user complaints about buses or drivers.
+    شكاوي المستخدمين
+    """
+    COMPLAINT_TYPES = (
+        ('DRIVER_BEHAVIOR', 'سلوك السائق'),
+        ('BUS_DELAY', 'تأخر الحافلة'),
+        ('BUS_CLEANLINESS', 'نظافة الحافلة'),
+        ('RECKLESS_DRIVING', 'قيادة متهورة'),
+        ('ROUTE_ISSUE', 'مشكلة في مسار الخط'),
+        ('OTHER', 'أخرى'),
+    )
+    
+    STATUS_CHOICES = (
+        ('PENDING', 'قيد المراجعة'),
+        ('IN_PROGRESS', 'قيد المعالجة'),
+        ('RESOLVED', 'تم الحل'),
+        ('REJECTED', 'مرفوضة'),
+    )
+    
+    complaint_id = models.AutoField(primary_key=True)
+    complaint_type = models.CharField(max_length=50, choices=COMPLAINT_TYPES, default='OTHER')
+    details = models.TextField(verbose_name="تفاصيل الشكوى")
+    bus_info = models.CharField(max_length=255, blank=True, verbose_name="معلومات الحافلة")
+    contact_info = models.CharField(max_length=255, blank=True, verbose_name="معلومات التواصل")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
+    admin_notes = models.TextField(blank=True, verbose_name="ملاحظات الإدارة")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="تاريخ الإنشاء")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="تاريخ التحديث")
+    
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = "شكوى"
+        verbose_name_plural = "الشكاوي"
+    
+    def __str__(self):
+        return f"شكوى #{self.complaint_id} - {self.get_complaint_type_display()}"

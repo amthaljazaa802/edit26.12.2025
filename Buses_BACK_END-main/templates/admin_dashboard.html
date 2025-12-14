@@ -11,9 +11,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
     
-    <!-- Material Icons - Using simpler, more reliable CDN -->
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet" />
+    <!-- Material Icons - Self-hosted for instant rendering -->
+    <link rel="preload" href="{% static 'fonts/material-icons.woff2' %}" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{% static 'css/material-icons.css' %}?v=2" />
 
     <!-- Leaflet CSS for Maps -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" 
@@ -70,6 +70,19 @@
         font-family: "Poppins", sans-serif;
       }
 
+      /* LTR mode - align table text to left */
+      html[dir="ltr"] th.text-right,
+      html[dir="ltr"] td.text-right,
+      html[dir="ltr"] table th,
+      html[dir="ltr"] table td {
+        text-align: left !important;
+      }
+      
+      html[dir="ltr"] th.text-center,
+      html[dir="ltr"] td.text-center {
+        text-align: center !important;
+      }
+
       /* تنقّل App Style - matching Flutter user app */
       .tanaqul-card {
         background: white;
@@ -113,6 +126,27 @@
         display: flex;
         align-items: center;
         justify-content: center;
+      }
+
+      /* Inline SVG helpers for the admin icon set */
+      .icon-20 {
+        width: 20px;
+        height: 20px;
+      }
+
+      .icon-24 {
+        width: 24px;
+        height: 24px;
+      }
+
+      .icon-white {
+        filter: brightness(0) invert(1);
+      }
+
+      .nav-icon {
+        font-size: 22px;
+        line-height: 22px;
+        display: block;
       }
 
       .tanaqul-btn {
@@ -204,25 +238,6 @@
         box-shadow: 0 12px 24px rgba(44, 62, 80, 0.15);
       }
 
-      /* Material Icons - Simplified CSS */
-      .material-icons,
-      .material-icons {
-        font-family: 'Material Icons' !important;
-        font-weight: normal;
-        font-style: normal;
-        font-size: 24px;
-        line-height: 1;
-        letter-spacing: normal;
-        text-transform: none;
-        display: inline-block;
-        white-space: nowrap;
-        word-wrap: normal;
-        direction: ltr;
-        -webkit-font-smoothing: antialiased;
-        text-rendering: optimizeLegibility;
-        font-feature-settings: 'liga';
-      }
-
       /* Status Colors matching Flutter app */
       .status-active {
         background: rgba(16, 185, 129, 0.1);
@@ -273,7 +288,7 @@
       <div class="flex h-16 items-center justify-between px-6">
         <div class="flex items-center gap-3">
           <div class="tanaqul-icon-box">
-            <span class="material-icons text-white text-2xl">directions_bus</span>
+            <img src="{% static 'icons/directions_bus.svg' %}" alt="" class="icon-24 icon-white" />
           </div>
           <div>
             <h1 class="text-xl font-bold text-white" data-i18n="header.title">تنقّل</h1>
@@ -283,55 +298,59 @@
 
         <nav class="hidden lg:flex items-center gap-1">
           <a href="{% url 'admin-dashboard' %}" class="flex items-center gap-2 px-4 py-2 rounded-xl text-white/80 hover:bg-white/10 hover:text-white transition-all">
-            <span class="material-icons text-xl">dashboard</span>
+            <img src="{% static 'icons/dashboard.svg' %}" alt="" class="icon-20 icon-white" />
             <span data-i18n="header.navigation.dashboard">لوحة التحكم</span>
           </a>
           <a href="{% url 'manage-buses' %}" class="flex items-center gap-2 px-4 py-2 rounded-xl text-white/80 hover:bg-white/10 hover:text-white transition-all">
-            <span class="material-icons text-xl">directions_bus</span>
+            <img src="{% static 'icons/directions_bus.svg' %}" alt="" class="icon-20 icon-white" />
             <span data-i18n="header.navigation.buses">الحافلات</span>
           </a>
           <a href="{% url 'manage-routes' %}" class="flex items-center gap-2 px-4 py-2 rounded-xl text-white/80 hover:bg-white/10 hover:text-white transition-all">
-            <span class="material-icons text-xl">route</span>
+            <img src="{% static 'icons/route.svg' %}" alt="" class="icon-20 icon-white" />
             <span data-i18n="header.navigation.routes">المسارات</span>
           </a>
           <a href="{% url 'manage-stops' %}" class="flex items-center gap-2 px-4 py-2 rounded-xl text-white/80 hover:bg-white/10 hover:text-white transition-all">
-            <span class="material-icons text-xl">location_on</span>
+            <img src="{% static 'icons/location_on.svg' %}" alt="" class="icon-20 icon-white" />
             <span data-i18n="header.navigation.stops">المحطات</span>
           </a>
           <a href="{% url 'manage-drivers' %}" class="flex items-center gap-2 px-4 py-2 rounded-xl text-white/80 hover:bg-white/10 hover:text-white transition-all">
-            <span class="material-icons text-xl">person</span>
+            <img src="{% static 'icons/person.svg' %}" alt="" class="icon-20 icon-white" />
             <span data-i18n="header.navigation.drivers">السائقين</span>
+          </a>
+          <a href="{% url 'manage-complaints' %}" class="flex items-center gap-2 px-4 py-2 rounded-xl text-white/80 hover:bg-white/10 hover:text-white transition-all">
+            <img src="{% static 'icons/report.svg' %}" alt="" class="icon-20 icon-white" />
+            <span data-i18n="header.navigation.complaints">الشكاوي</span>
           </a>
         </nav>
 
         <div class="flex items-center gap-4">
           <!-- Dark Mode Toggle -->
-          <button id="theme-toggle" onclick="toggleDarkMode()" class="p-2 rounded-xl text-white/70 hover:bg-white/10 hover:text-white transition-all" aria-label="Toggle Dark Mode">
-            <span id="theme-icon-light" class="material-icons hidden dark:block">light_mode</span>
-            <span id="theme-icon-dark" class="material-icons block dark:hidden">dark_mode</span>
+          <button id="theme-toggle" onclick="toggleDarkMode()" class="p-2 rounded-xl text-white/70 hover:bg-white/10 hover:text-white transition-all flex items-center justify-center" aria-label="Toggle Dark Mode">
+            <img id="theme-icon-light" src="{% static 'icons/light_mode.svg' %}" alt="" class="icon-24 icon-white hidden dark:inline" />
+            <img id="theme-icon-dark" src="{% static 'icons/dark_mode.svg' %}" alt="" class="icon-24 icon-white inline dark:hidden" />
           </button>
           
           <!-- Notifications Button with Dropdown -->
           <div class="relative" id="notifications-container">
-            <button onclick="toggleNotifications()" class="p-2 rounded-xl text-white/70 hover:bg-white/10 hover:text-white transition-all relative" aria-label="Notifications">
-              <span class="material-icons">notifications</span>
+            <button onclick="toggleNotifications()" class="p-2 rounded-xl text-white/70 hover:bg-white/10 hover:text-white transition-all relative flex items-center justify-center" aria-label="Notifications">
+              <span class="material-icons nav-icon">notifications</span>
               <span id="notification-badge" class="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs font-bold rounded-full flex items-center justify-center hidden">0</span>
             </button>
             
             <!-- Notifications Dropdown -->
             <div id="notifications-dropdown" class="hidden absolute left-0 top-full mt-2 w-80 bg-white dark:bg-[#34495E] rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden z-50">
               <div class="bg-[#2C3E50] text-white px-4 py-3 flex items-center justify-between">
-                <span class="font-semibold">الإشعارات</span>
+                <span class="font-semibold" data-i18n="header.notifications.title">الإشعارات</span>
                 <span id="notification-count" class="bg-red-500 px-2 py-0.5 rounded-full text-xs">0</span>
               </div>
               <div id="notifications-list" class="max-h-80 overflow-y-auto">
                 <div class="p-4 text-center text-gray-500">
                   <span class="material-icons text-4xl mb-2 opacity-50">notifications_off</span>
-                  <p>لا توجد إشعارات</p>
+                  <p data-i18n="header.notifications.noNotifications">لا توجد إشعارات</p>
                 </div>
               </div>
               <div class="border-t border-gray-200 dark:border-gray-700 p-2">
-                <a href="{% url 'manage-buses' %}" class="block text-center text-sm text-[#2C3E50] dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg py-2">
+                <a id="view-all-alerts-link" href="#active-alerts-container" class="block text-center text-sm text-[#2C3E50] dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg py-2" data-i18n="header.notifications.viewAll">
                   عرض كل التنبيهات
                 </a>
               </div>
@@ -340,8 +359,8 @@
           
           <!-- Settings/Profile Button with Dropdown -->
           <div class="relative" id="profile-container">
-            <button onclick="toggleProfileMenu()" class="p-2 rounded-xl text-white/70 hover:bg-white/10 hover:text-white transition-all" aria-label="Settings">
-              <span class="material-icons">settings</span>
+            <button onclick="toggleProfileMenu()" class="p-2 rounded-xl text-white/70 hover:bg-white/10 hover:text-white transition-all flex items-center justify-center" aria-label="Settings">
+              <img src="{% static 'icons/settings.svg' %}" alt="" class="icon-24 icon-white" />
             </button>
             
             <!-- Profile Dropdown -->
@@ -350,7 +369,7 @@
               <div class="bg-gradient-to-br from-[#2C3E50] to-[#1A252F] p-4">
                 <div class="flex items-center gap-3">
                   <div class="w-14 h-14 bg-white/20 rounded-full flex items-center justify-center">
-                    <span class="material-icons text-white text-2xl">person</span>
+                    <img src="{% static 'icons/person.svg' %}" alt="" class="icon-24 icon-white" />
                   </div>
                   <div>
                     <p class="text-white font-bold text-lg">{{ user.username|default:'مدير' }}</p>
@@ -362,27 +381,27 @@
               <!-- Profile Info -->
               <div class="p-4 space-y-3">
                 <div class="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-xl">
-                  <span class="material-icons text-[#2C3E50] dark:text-white">badge</span>
+                  <img src="{% static 'icons/admin_panel_settings.svg' %}" alt="" class="icon-24" />
                   <div>
-                    <p class="text-xs text-gray-500 dark:text-gray-400">الصلاحية</p>
+                    <p class="text-xs text-gray-500 dark:text-gray-400" data-i18n="header.profile.role">الصلاحية</p>
                     <p class="text-sm font-semibold text-[#2C3E50] dark:text-white">
-                      {% if user.is_superuser %}مدير عام{% elif user.is_staff %}مشرف{% else %}مستخدم{% endif %}
+                      {% if user.is_superuser %}<span data-i18n="header.profile.admin">مدير عام</span>{% elif user.is_staff %}<span data-i18n="header.profile.supervisor">مشرف</span>{% else %}<span data-i18n="header.profile.user">مستخدم</span>{% endif %}
                     </p>
                   </div>
                 </div>
                 
                 <div class="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-xl">
-                  <span class="material-icons text-[#2C3E50] dark:text-white">calendar_today</span>
+                  <img src="{% static 'icons/calendar_today.svg' %}" alt="" class="icon-24" />
                   <div>
-                    <p class="text-xs text-gray-500 dark:text-gray-400">تاريخ الانضمام</p>
+                    <p class="text-xs text-gray-500 dark:text-gray-400" data-i18n="header.profile.joinDate">تاريخ الانضمام</p>
                     <p class="text-sm font-semibold text-[#2C3E50] dark:text-white">{{ user.date_joined|date:"Y/m/d"|default:'غير محدد' }}</p>
                   </div>
                 </div>
                 
                 <div class="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-xl">
-                  <span class="material-icons text-[#2C3E50] dark:text-white">login</span>
+                  <img src="{% static 'icons/login.svg' %}" alt="" class="icon-24" />
                   <div>
-                    <p class="text-xs text-gray-500 dark:text-gray-400">آخر تسجيل دخول</p>
+                    <p class="text-xs text-gray-500 dark:text-gray-400" data-i18n="header.profile.lastLogin">آخر تسجيل دخول</p>
                     <p class="text-sm font-semibold text-[#2C3E50] dark:text-white">{{ user.last_login|date:"Y/m/d H:i"|default:'غير محدد' }}</p>
                   </div>
                 </div>
@@ -391,16 +410,16 @@
               <!-- Actions -->
               <div class="border-t border-gray-200 dark:border-gray-700 p-3 space-y-2">
                 <a href="/admin/auth/user/{{ user.id }}/change/" class="flex items-center gap-3 px-3 py-2 text-[#2C3E50] dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors">
-                  <span class="material-icons text-lg">edit</span>
-                  <span class="text-sm">تعديل الملف الشخصي</span>
+                  <img src="{% static 'icons/edit.svg' %}" alt="" class="icon-20" />
+                  <span class="text-sm" data-i18n="header.profile.editProfile">تعديل الملف الشخصي</span>
                 </a>
                 <a href="/admin/auth/user/{{ user.id }}/password/" class="flex items-center gap-3 px-3 py-2 text-[#2C3E50] dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors">
-                  <span class="material-icons text-lg">lock</span>
-                  <span class="text-sm">تغيير كلمة المرور</span>
+                  <img src="{% static 'icons/lock.svg' %}" alt="" class="icon-20" />
+                  <span class="text-sm" data-i18n="header.profile.changePassword">تغيير كلمة المرور</span>
                 </a>
                 <a href="/admin/" class="flex items-center gap-3 px-3 py-2 text-[#2C3E50] dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors">
-                  <span class="material-icons text-lg">admin_panel_settings</span>
-                  <span class="text-sm">لوحة الإدارة المتقدمة</span>
+                  <img src="{% static 'icons/admin_panel_settings.svg' %}" alt="" class="icon-20" />
+                  <span class="text-sm" data-i18n="header.profile.advancedAdmin">لوحة الإدارة المتقدمة</span>
                 </a>
               </div>
             </div>
@@ -533,6 +552,24 @@
       fetchNotifications();
       // تحديث الإشعارات كل 30 ثانية
       setInterval(fetchNotifications, 30000);
+
+      // الانتقال إلى قسم التنبيهات عند الضغط على "عرض كل التنبيهات"
+      const viewAllAlertsLink = document.getElementById('view-all-alerts-link');
+      if (viewAllAlertsLink) {
+        viewAllAlertsLink.addEventListener('click', function (e) {
+          e.preventDefault();
+          const dropdown = document.getElementById('notifications-dropdown');
+          if (dropdown) dropdown.classList.add('hidden');
+          const target = document.getElementById('active-alerts-container');
+          if (target) {
+            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            target.classList.add('ring-2', 'ring-orange-400', 'ring-offset-2');
+            setTimeout(() => target.classList.remove('ring-2', 'ring-orange-400', 'ring-offset-2'), 1200);
+          } else {
+            window.location.hash = 'active-alerts-container';
+          }
+        });
+      }
     });
     
     // دالة تبديل قائمة الإشعارات

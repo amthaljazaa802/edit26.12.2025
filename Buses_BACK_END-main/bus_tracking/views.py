@@ -1,18 +1,69 @@
 # bus_tracking/views.py
 
 from rest_framework import viewsets, status
+from rest_framework.views import APIView
+from rest_framework.permissions import AllowAny
+from rest_framework.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from rest_framework.decorators import action, api_view # <-- IMPORT ADDED HERE
 from rest_framework.response import Response
 from django.utils import timezone
-from .models import Bus, BusLine, BusStop, Location, BusLocationLog, Alert, BusLineStop, Driver
+from .models import (
+    Bus,
+    BusLine,
+    BusStop,
+    Location,
+    BusLocationLog,
+    Alert,
+    BusLineStop,
+    Driver,
+    Complaint,
+    DriverAccessKey,
+)
 from .serializers import (BusSerializer, BusLineSerializer, BusStopSerializer,
                           LocationSerializer, BusLocationLogSerializer, AlertSerializer,
-                          BusStopWithOrderSerializer, DriverSerializer)
+                          BusStopWithOrderSerializer, DriverSerializer, ComplaintSerializer, ComplaintCreateSerializer)
 import math
+import re
 from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 from typing import List, Dict, Optional, Tuple
+
+SQL_SUSPICIOUS_PATTERN = re.compile(r"(--|;|/\*|\*/|\bunion\b|\bdrop\b|\binsert\b|\bdelete\b|\bupdate\b|\bxp_)", re.IGNORECASE)
+SAFE_IDENTIFIER_PATTERN = re.compile(r'^[A-Za-z0-9_\-:@.]+$')
+
+
+def _extract_driver_token(request) -> Optional[str]:
+    """Read Token/Bearer authorization header and return the token value."""
+    auth_header = request.headers.get('Authorization') or request.META.get('HTTP_AUTHORIZATION')
+    if not auth_header:
+        return None
+    auth_header = auth_header.strip()
+    for prefix in ('Token ', 'Bearer '):
+        if auth_header.startswith(prefix):
+            return auth_header[len(prefix):].strip()
+    return auth_header or None
+
+
+def _normalize_plate(value: Optional[str]) -> str:
+    """Normalize license plates by stripping separators and upper-casing alphanumerics."""
+    if not value:
+        return ''
+    cleaned = re.sub(r'[^0-9A-Za-z\u0621-\u064A\u0660-\u0669]', '', value.upper())
+    return cleaned
+
+def _ensure_safe_input(value: Optional[str], field_name: str, *, allow_unicode: bool = False) -> Optional[str]:
+    """Reject suspicious SQL payloads before touching the database layer."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return text
+    if SQL_SUSPICIOUS_PATTERN.search(text):
+        raise ValidationError({field_name: 'القيمة تتضمن رموزًا أو كلمات غير مسموحة.'})
+    if not allow_unicode and not SAFE_IDENTIFIER_PATTERN.fullmatch(text):
+        raise ValidationError({field_name: 'القيمة تحتوي أحرفًا غير مسموحة.'})
+    return text
 
 # --- Helper function for calculating distance ---
 def haversine(lat1, lon1, lat2, lon2):
@@ -171,6 +222,113 @@ def _compute_cumulative_distances_from_point(lat: float, lon: float, stops: List
 
     return start_idx, cum_dists
 
+
+class DriverAuthView(APIView):
+    """Authenticate drivers using access codes and bind them to a single device."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        driver_code = request.data.get('driver_code')
+        bus_id_raw = request.data.get('bus_id')
+        bus_number_raw = request.data.get('bus_number') or request.data.get('license_plate')
+        device_id = request.data.get('device_id')
+
+        try:
+            driver_code = _ensure_safe_input(driver_code, 'driver_code')
+            device_id = _ensure_safe_input(device_id, 'device_id')
+            bus_id_raw = _ensure_safe_input(bus_id_raw, 'bus_id') if bus_id_raw not in (None, '') else None
+            if bus_number_raw:
+                bus_number_raw = _ensure_safe_input(bus_number_raw, 'bus_number', allow_unicode=True)
+        except ValidationError as exc:
+            return Response(
+                {'detail': 'المدخلات تحتوي على أحرف غير مسموحة.', 'errors': exc.detail},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        bus_number = (bus_number_raw or '').strip()
+        bus_number = bus_number if bus_number else None
+
+        bus_id_value = str(bus_id_raw).strip() if bus_id_raw not in (None, '') else None
+
+        if not driver_code or not device_id or (not bus_id_value and not bus_number):
+            return Response(
+                {'detail': 'الرجاء إدخال رمز السائق، نمرة الحافلة (أو رقمها الداخلي)، ومعرف الجهاز.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        bus_id_int: Optional[int] = None
+        if bus_id_value:
+            try:
+                bus_id_int = int(bus_id_value)
+            except (TypeError, ValueError):
+                return Response({'detail': 'رقم الحافلة غير صالح.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        normalized_plate = _normalize_plate(bus_number)
+
+        try:
+            access_key = DriverAccessKey.objects.select_related(
+                'driver__assigned_bus__bus_line'
+            ).get(access_code=driver_code, is_active=True)
+        except DriverAccessKey.DoesNotExist:
+            return Response(
+                {'detail': 'رمز الدخول غير صحيح أو غير مفعل.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+
+        driver = access_key.driver
+        bus = driver.assigned_bus
+        if not bus:
+            return Response(
+                {'detail': 'هذا السائق غير مرتبط بأي حافلة.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        identifier_matches = False
+        if bus_id_int is not None and bus.bus_id == bus_id_int:
+            identifier_matches = True
+
+        if not identifier_matches and normalized_plate:
+            stored_plate = _normalize_plate(bus.license_plate)
+            if not stored_plate:
+                return Response(
+                    {'detail': 'لا يوجد رقم لوحة مسجل لهذه الحافلة. تواصل مع المشرف.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            identifier_matches = stored_plate == normalized_plate
+
+        if not identifier_matches:
+            return Response(
+                {'detail': 'هذه الحافلة غير مرتبطة بالسائق المحدد.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if access_key.device_identifier and access_key.device_identifier != device_id:
+            return Response(
+                {'detail': 'تم تفعيل الحساب على جهاز آخر. تواصل مع المشرف لإعادة التعيين.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        token = access_key.issue_token()
+        access_key.touch_login(device_id=device_id)
+
+        line = bus.bus_line
+        line_id = line.route_id if line else None
+        line_name = line.route_name if line else None
+
+        return Response({
+            'driver_token': token,
+            'driver_id': driver.driver_id,
+            'driver_name': driver.driver_name,
+            'bus': {
+                'bus_id': bus.bus_id,
+                'license_plate': bus.license_plate,
+                'line_id': line_id,
+                'line_name': line_name,
+            },
+        }, status=status.HTTP_200_OK)
+
 class LocationViewSet(viewsets.ModelViewSet):
     queryset = Location.objects.all()
     serializer_class = LocationSerializer
@@ -236,22 +394,37 @@ class BusLineViewSet(viewsets.ModelViewSet):
         bus_line = self.get_object()
         stops_data = request.data.get('stops', [])
         
+        print(f"[update_stops] Route: {bus_line.route_name}, Received stops: {stops_data}")
+        
         # Delete all existing stops for this line
-        BusLineStop.objects.filter(bus_line=bus_line).delete()
+        deleted_count = BusLineStop.objects.filter(bus_line=bus_line).delete()
+        print(f"[update_stops] Deleted {deleted_count} existing stops")
         
         # Add new stops with order
+        added_count = 0
         for index, stop_info in enumerate(stops_data):
             stop_id = stop_info.get('stop_id')
+            print(f"[update_stops] Processing stop_id: {stop_id} (type: {type(stop_id)})")
             if stop_id:
                 try:
-                    bus_stop = BusStop.objects.get(stop_id=stop_id)
+                    # Convert to int if string
+                    stop_id_int = int(stop_id) if isinstance(stop_id, str) else stop_id
+                    bus_stop = BusStop.objects.get(stop_id=stop_id_int)
                     BusLineStop.objects.create(
                         bus_line=bus_line,
                         bus_stop=bus_stop,
                         order=index + 1
                     )
+                    added_count += 1
+                    print(f"[update_stops] Added stop: {bus_stop.stop_name} at order {index + 1}")
                 except BusStop.DoesNotExist:
+                    print(f"[update_stops] Stop not found: {stop_id}")
                     continue
+                except Exception as e:
+                    print(f"[update_stops] Error adding stop {stop_id}: {e}")
+                    continue
+        
+        print(f"[update_stops] Total added: {added_count}")
         
         # Return updated route with stops
         serializer = self.get_serializer(bus_line)
@@ -298,7 +471,15 @@ class BusLineViewSet(viewsets.ModelViewSet):
             ]
             return Response({'stops': data, 'eta_source': None}, status=status.HTTP_200_OK)
 
-        bus = get_object_or_404(Bus, pk=bus_id)
+        try:
+            bus_id_clean = _ensure_safe_input(bus_id, 'bus_id')
+        except ValidationError as exc:
+            return Response({'detail': 'معرّف الحافلة غير صالح.', 'errors': exc.detail}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not bus_id_clean or not bus_id_clean.isdigit():
+            return Response({'detail': 'bus_id يجب أن يكون رقمًا صحيحًا.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        bus = get_object_or_404(Bus, pk=int(bus_id_clean))
         if bus.bus_line_id != bus_line.route_id or not bus.current_location:
             data = [
                 {
@@ -350,6 +531,20 @@ class BusLineViewSet(viewsets.ModelViewSet):
 class BusViewSet(viewsets.ModelViewSet):
     queryset = Bus.objects.all()
     serializer_class = BusSerializer
+    
+    def perform_create(self, serializer):
+        """Handle empty qr_code_value to avoid unique constraint violation in SQL Server"""
+        qr_code = serializer.validated_data.get('qr_code_value')
+        if qr_code == '':
+            serializer.validated_data['qr_code_value'] = None
+        serializer.save()
+    
+    def perform_update(self, serializer):
+        """Handle empty qr_code_value to avoid unique constraint violation in SQL Server"""
+        qr_code = serializer.validated_data.get('qr_code_value')
+        if qr_code == '':
+            serializer.validated_data['qr_code_value'] = None
+        serializer.save()
 
     @action(detail=False, methods=['get'], url_path='active')
     def active_buses(self, request):
@@ -370,9 +565,67 @@ class BusViewSet(viewsets.ModelViewSet):
         
         return Response(serializer.data)
 
-    @action(detail=True, methods=['post'], url_path='update-location')
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path='update-location',
+        authentication_classes=[],
+        permission_classes=[AllowAny],
+    )
     def update_location(self, request, pk=None):
         bus = self.get_object()
+        driver_token = _extract_driver_token(request)
+        if not driver_token:
+            return Response(
+                {'error': 'رمز المصادقة مفقود. الرجاء تسجيل الدخول من تطبيق السائق.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        try:
+            access_key = DriverAccessKey.objects.select_related('driver__assigned_bus').get(
+                api_token=driver_token, is_active=True
+            )
+        except DriverAccessKey.DoesNotExist:
+            return Response(
+                {'error': 'رمز المصادقة غير صالح.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+
+        device_id_raw = request.headers.get('X-Device-Id')
+        if not device_id_raw:
+            return Response(
+                {'error': 'X-Device-Id header مطلوبة للمصادقة.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            device_id = _ensure_safe_input(device_id_raw, 'device_id')
+        except ValidationError as exc:
+            return Response(
+                {'error': 'قيمة X-Device-Id غير صالحة.', 'details': exc.detail},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not device_id:
+            return Response(
+                {'error': 'X-Device-Id header مطلوبة للمصادقة.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if access_key.device_identifier and access_key.device_identifier != device_id:
+            return Response(
+                {'error': 'تم تفعيل هذا الحساب على جهاز مختلف.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if access_key.driver.assigned_bus_id != bus.bus_id:
+            return Response(
+                {'error': 'لا يمكن تحديث موقع حافلة غير مرتبطة بالسائق.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        access_key.touch_login(device_id=device_id)
         latitude = request.data.get('latitude')
         longitude = request.data.get('longitude')
         speed = request.data.get('speed')
@@ -399,6 +652,71 @@ class BusViewSet(viewsets.ModelViewSet):
             channel_layer = get_channel_layer()
             if channel_layer:
                 print(f"[WebSocket] Broadcasting location update for bus {bus.bus_id}: lat={lat}, lon={lon}")
+                line_id = bus.bus_line.route_id if bus.bus_line else None
+                line_name = bus.bus_line.route_name if bus.bus_line else None
+
+                # Build ETA payload so the user app receives real-time stop ETAs via WebSocket
+                eta_payload = None
+                try:
+                    if bus.bus_line:
+                        ordered_stops = _ordered_stops_for_line(bus.bus_line)
+                        if ordered_stops:
+                            arrival_threshold_km = 0.1
+                            speed_kmh = _latest_speed_kmh(bus)
+
+                            try:
+                                if speed is not None:
+                                    speed_kmh = max(float(speed), 0.0)
+                            except (TypeError, ValueError):
+                                pass
+
+                            start_idx, cum_dists_km = _compute_cumulative_distances_from_point(
+                                lat,
+                                lon,
+                                ordered_stops,
+                                arrival_threshold_km,
+                            )
+
+                            if start_idx < len(ordered_stops) and cum_dists_km:
+                                eta_list: list[dict] = []
+
+                                def _hours_to_seconds(hours: float) -> int:
+                                    return int(hours * 3600)
+
+                                for i, dist_km in enumerate(cum_dists_km):
+                                    stop = ordered_stops[start_idx + i]
+                                    eta_seconds = _hours_to_seconds(dist_km / speed_kmh) if speed_kmh > 0 else None
+                                    eta_minutes = (eta_seconds / 60) if eta_seconds is not None else None
+                                    eta_list.append(
+                                        {
+                                            'stop_id': stop.bus_stop.stop_id,
+                                            'stop_name': stop.bus_stop.stop_name,
+                                            'order': stop.order,
+                                            'eta_seconds': eta_seconds,
+                                            'eta_minutes': eta_minutes,
+                                        }
+                                    )
+
+                                next_stop = ordered_stops[start_idx]
+                                next_eta_seconds = eta_list[0]['eta_seconds'] if eta_list else None
+                                next_eta_minutes = eta_list[0]['eta_minutes'] if eta_list else None
+
+                                eta_payload = {
+                                    'speed_kmh': speed_kmh,
+                                    'arrival_threshold_km': arrival_threshold_km,
+                                    'next_stop': {
+                                        'stop_id': next_stop.bus_stop.stop_id,
+                                        'stop_name': next_stop.bus_stop.stop_name,
+                                        'order': next_stop.order,
+                                    },
+                                    'eta_to_next_stop_seconds': next_eta_seconds,
+                                    'eta_to_next_stop_minutes': next_eta_minutes,
+                                    'eta_to_each_stop': eta_list,
+                                }
+                except Exception as calc_err:
+                    # Non-fatal: keep broadcasting even if ETA calculation fails
+                    print(f"[WebSocket] ETA calculation error for bus {bus.bus_id}: {calc_err}")
+
                 async_to_sync(channel_layer.group_send)(
                     'bus_locations',
                     {
@@ -409,7 +727,13 @@ class BusViewSet(viewsets.ModelViewSet):
                             'latitude': lat,
                             'longitude': lon,
                             'speed': speed,
+                            'current_speed': speed,
+                            'line_id': line_id,
+                            'bus_line_id': line_id,
+                            'line_name': line_name,
+                            'bus_line_name': line_name,
                             'timestamp': timezone.now().isoformat(),
+                            **(eta_payload or {}),
                         }
                     }
                 )
@@ -597,8 +921,33 @@ class AlertViewSet(viewsets.ModelViewSet):
     serializer_class = AlertSerializer
 
 class DriverViewSet(viewsets.ModelViewSet):
-    queryset = Driver.objects.all()
+    queryset = Driver.objects.select_related('access_key', 'assigned_bus').all()
     serializer_class = DriverSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        driver = serializer.save()
+        DriverAccessKey.issue_for_driver(driver)
+        headers = self.get_success_headers(serializer.data)
+        return Response(self.get_serializer(driver).data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        driver = serializer.save()
+        return Response(self.get_serializer(driver).data)
+
+    @action(detail=True, methods=['post'], url_path='issue-access-code')
+    def issue_access_code(self, request, pk=None):
+        driver = self.get_object()
+        access_key = DriverAccessKey.issue_for_driver(driver)
+        return Response({
+            'access_code': access_key.access_code,
+            'driver_id': driver.driver_id,
+        }, status=status.HTTP_200_OK)
 
     
 
@@ -618,3 +967,94 @@ def bus_line_stop_detail_view(request, pk):
         bus_line_stop.delete()
         # A 204 response means success but no content to return
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# ============================================
+# COMPLAINTS API - نظام الشكاوي
+# ============================================
+
+class ComplaintViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for handling user complaints.
+    نظام إدارة شكاوي المستخدمين
+    
+    - GET /api/complaints/ - قائمة الشكاوي (للمشرفين)
+    - POST /api/complaints/ - تقديم شكوى جديدة (للمستخدمين)
+    - GET /api/complaints/{id}/ - تفاصيل شكوى
+    - PATCH /api/complaints/{id}/ - تحديث حالة الشكوى (للمشرفين)
+    """
+    queryset = Complaint.objects.all()
+    
+    def get_serializer_class(self):
+        if self.action == 'create':
+            return ComplaintCreateSerializer
+        return ComplaintSerializer
+    
+    def create(self, request, *args, **kwargs):
+        """
+        تقديم شكوى جديدة
+        Submit a new complaint
+        """
+        serializer = self.get_serializer(data=request.data)
+        if serializer.is_valid():
+            complaint = serializer.save()
+            # Return full complaint details
+            response_serializer = ComplaintSerializer(complaint)
+            return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    @action(detail=False, methods=['get'])
+    def pending(self, request):
+        """
+        الحصول على الشكاوي المعلقة فقط
+        Get only pending complaints
+        """
+        pending_complaints = Complaint.objects.filter(status='PENDING')
+        serializer = ComplaintSerializer(pending_complaints, many=True)
+        return Response(serializer.data)
+    
+    @action(detail=True, methods=['post'])
+    def resolve(self, request, pk=None):
+        """
+        تحديد الشكوى كمحلولة
+        Mark complaint as resolved
+        """
+        complaint = self.get_object()
+        complaint.status = 'RESOLVED'
+        complaint.admin_notes = request.data.get('admin_notes', complaint.admin_notes)
+        complaint.save()
+        serializer = ComplaintSerializer(complaint)
+        return Response(serializer.data)
+    
+    @action(detail=True, methods=['post'])
+    def reject(self, request, pk=None):
+        """
+        رفض الشكوى
+        Reject the complaint
+        """
+        complaint = self.get_object()
+        complaint.status = 'REJECTED'
+        complaint.admin_notes = request.data.get('admin_notes', complaint.admin_notes)
+        complaint.save()
+        serializer = ComplaintSerializer(complaint)
+        return Response(serializer.data)
+
+
+@api_view(['POST'])
+def submit_complaint(request):
+    """
+    Simple endpoint for submitting complaints (no authentication required).
+    نقطة نهاية بسيطة لتقديم الشكاوي بدون مصادقة
+    """
+    serializer = ComplaintCreateSerializer(data=request.data)
+    if serializer.is_valid():
+        complaint = serializer.save()
+        return Response({
+            'success': True,
+            'message': 'تم استلام شكواك بنجاح',
+            'complaint_id': complaint.complaint_id
+        }, status=status.HTTP_201_CREATED)
+    return Response({
+        'success': False,
+        'errors': serializer.errors
+    }, status=status.HTTP_400_BAD_REQUEST)

@@ -6,27 +6,51 @@ import 'package:http/testing.dart';
 import 'package:driver_app/services/api_service.dart';
 
 void main() {
-  group('ApiService', () {
-    test('getBusData returns decoded JSON on 200', () async {
+  group('ApiService.loginDriver', () {
+    test('returns decoded JSON on 200', () async {
       final mockClient = MockClient((request) async {
-        return http.Response(jsonEncode({'id': 'bus1', 'name': 'Bus 1'}), 200);
+        expect(
+            request.url.toString(), 'https://example.test/driver-auth/login/');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['driver_code'], 'DRV');
+        expect(body['bus_id'], '123');
+        expect(body['bus_number'], 'BUS-99');
+        expect(body['device_id'], 'device');
+        return http.Response(
+            jsonEncode({
+              'driver_token': 'abc',
+              'bus': {'bus_id': 1}
+            }),
+            200);
       });
 
-  final service = ApiService(baseUrl: 'https://example.test', authToken: 'test');
-  final result = await service.getBusData('bus1', client: mockClient);
+      final service = ApiService(baseUrl: 'https://example.test');
+      final result = await service.loginDriver(
+        driverCode: 'DRV',
+        busId: '123',
+        busNumber: 'BUS-99',
+        deviceId: 'device',
+        client: mockClient,
+      );
 
-      expect(result['id'], 'bus1');
-      expect(result['name'], 'Bus 1');
+      expect(result['driver_token'], 'abc');
+      expect(result['bus']['bus_id'], 1);
     });
 
-    test('updateLocation throws on non-200/204', () async {
+    test('throws exception on error response', () async {
       final mockClient = MockClient((request) async {
-        return http.Response('bad', 500);
+        return http.Response(jsonEncode({'detail': 'invalid'}), 403);
       });
 
-      final service = ApiService(baseUrl: 'https://example.test', authToken: 'test');
+      final service = ApiService(baseUrl: 'https://example.test');
+
       expect(
-        () => service.updateLocation('bus1', 1.0, 2.0, 3.0, client: mockClient),
+        () => service.loginDriver(
+          driverCode: 'DRV',
+          busId: '123',
+          deviceId: 'device',
+          client: mockClient,
+        ),
         throwsA(isA<Exception>()),
       );
     });

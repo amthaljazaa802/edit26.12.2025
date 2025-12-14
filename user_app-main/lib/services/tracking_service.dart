@@ -42,6 +42,9 @@ class TrackingService {
   final Map<String, Set<String>> _notifiedBusStops =
       {}; // busId -> Set of stopIds
 
+  // Server-provided ETAs from WebSocket: busId -> {stopId -> etaMinutes}
+  final Map<String, Map<String, int>> _serverEtaByBus = {};
+
   // Movement-based throttling for bus updates
   final Map<String, LatLng> _lastBusPositions = <String, LatLng>{};
   DateTime _lastBusEmit = DateTime.fromMillisecondsSinceEpoch(0);
@@ -69,6 +72,15 @@ class TrackingService {
   Stream<List<BusLine>> get busLinesStream => _busLinesController.stream;
 
   final String _apiUrl = AppConfig.baseUrl;
+
+  // --- Staleness detection (remove buses that stopped sending updates) ---
+  Timer? _stalenessTimer;
+  final Duration _stalenessThreshold = const Duration(seconds: 45);
+  final Duration _stalenessCheckInterval = const Duration(seconds: 3);
+  // Debounce: require N consecutive stale checks before removal
+  final Map<String, int> _staleCounters = {};
+  static const int _staleCountThreshold =
+      2; // Remove after 2 consecutive stale checks
 
   // --- WebSocket Configuration ---
   // لا نحتاج متغير منفصل لـ WebSocket URL لأننا نستخدمه مباشرة من AppConfig
@@ -128,16 +140,45 @@ class TrackingService {
       final decoded = json.decode(message);
       debugPrint('[WebSocket] Received: $decoded');
 
+      if (decoded is! Map<String, dynamic>) {
+        debugPrint('[WebSocket] Ignoring non-map payload');
+        return;
+      }
+
       // Backend sends {type: 'bus_location_update', data: {bus_id, latitude, longitude, ...}}
       // Extract the actual data from the nested structure
       final messageType = decoded['type'];
-      final data = decoded['data'] ?? decoded; // Support both formats
+      final dynamic payload =
+          decoded['data'] ?? decoded; // Support both formats
+
+      if (payload is! Map<String, dynamic>) {
+        debugPrint('[WebSocket] Ignoring payload without map data');
+        return;
+      }
+      final Map<String, dynamic> data = payload;
+
+      // Handle bus_inactive event from server (driver app stopped)
+      if (messageType == 'bus_inactive') {
+        final busId = data['bus_id']?.toString();
+        if (busId != null) {
+          _clearEtaForBus(busId);
+          _removeBusById(busId);
+          debugPrint(
+            '[WebSocket] Received bus_inactive for bus $busId - removed from map',
+          );
+        }
+        return;
+      }
 
       if (messageType == 'bus_location_update' || data['bus_id'] != null) {
         // تحديث موقع الحافلة في القائمة
         final busId = data['bus_id']?.toString();
         final latitude = data['latitude'];
         final longitude = data['longitude'];
+        final lineIdFromPayload = _extractLineId(data);
+        final double? reportedSpeed = _parseSpeedValue(
+          data['speed'] ?? data['current_speed'],
+        );
 
         debugPrint(
           '[WebSocket] Processing update: busId=$busId, lat=$latitude, lon=$longitude',
@@ -147,50 +188,169 @@ class TrackingService {
         );
 
         if (busId != null && latitude != null && longitude != null) {
+          // Reset stale counter for this bus (it's active)
+          _staleCounters.remove(busId);
+
+          // Capture server-provided ETAs (if present) for real-time stop updates
+          _storeServerEtaFromPayload(busId, data);
+
           final busIndex = _buses.indexWhere((bus) => bus.id == busId);
+          final newPosition = LatLng(
+            (latitude as num).toDouble(),
+            (longitude as num).toDouble(),
+          );
+
           if (busIndex != -1) {
             // تحديث موقع الحافلة الموجودة
-            final newPosition = LatLng(
-              (latitude as num).toDouble(),
-              (longitude as num).toDouble(),
-            );
             // عند استلام موقع جديد = الباص نشط حتماً
+            final String resolvedLineId =
+                (lineIdFromPayload != null && lineIdFromPayload.isNotEmpty)
+                ? lineIdFromPayload
+                : _buses[busIndex].lineId;
             _buses[busIndex] = _buses[busIndex].copyWith(
               position: newPosition,
               isActive: true,
               status: BusStatus.IN_SERVICE,
               lastUpdate: DateTime.now(),
+              lineId: resolvedLineId,
+              currentSpeed: reportedSpeed ?? _buses[busIndex].currentSpeed,
+              driverName:
+                  data['driver_name']?.toString() ??
+                  _buses[busIndex].driverName,
             );
-
-            // Force immediate emission for WebSocket updates (bypass throttling)
-            _updateLastBusPositions(_buses);
-            _lastBusEmit = DateTime.now();
-            _busesSig = _hashList<Bus>(
-              _buses,
-              (b) => _hashValues([
-                b.id.hashCode,
-                (b.position.latitude * 10000).round(),
-                (b.position.longitude * 10000).round(),
-                b.lineId.hashCode,
-                b.status.index,
-              ]),
-            );
-            _busController.add(List<Bus>.unmodifiable(_buses));
-
             debugPrint(
               '[WebSocket] Updated bus $busId to ${newPosition.latitude}, ${newPosition.longitude}',
             );
-
-            // Check if bus is near any stops
-            _checkBusStopProximity(busId, newPosition);
           } else {
-            debugPrint('[WebSocket] Bus $busId not found in cache');
+            // Auto-add new bus from WebSocket (wasn't in initial fetch)
+            final newBus = Bus(
+              id: busId,
+              licensePlate: data['license_plate']?.toString() ?? 'Unknown',
+              position: newPosition,
+              lineId: lineIdFromPayload ?? '',
+              status: BusStatus.IN_SERVICE,
+              isActive: true,
+              lastUpdate: DateTime.now(),
+              driverName: data['driver_name']?.toString(),
+              currentSpeed: reportedSpeed ?? 0,
+            );
+            _buses.add(newBus);
+            debugPrint('[WebSocket] Auto-added new bus $busId to cache');
           }
+
+          // Force immediate emission for WebSocket updates (bypass throttling)
+          _updateLastBusPositions(_buses);
+          _lastBusEmit = DateTime.now();
+          _busesSig = _hashList<Bus>(
+            _buses,
+            (b) => _hashValues([
+              b.id.hashCode,
+              (b.position.latitude * 10000).round(),
+              (b.position.longitude * 10000).round(),
+              b.lineId.hashCode,
+              b.status.index,
+            ]),
+          );
+          _busController.add(List<Bus>.unmodifiable(_buses));
+
+          // Check if bus is near any stops
+          _checkBusStopProximity(busId, newPosition);
         }
       }
     } catch (e) {
       debugPrint('[WebSocket] Error parsing message: $e');
     }
+  }
+
+  String? _extractLineId(Map<String, dynamic> data) {
+    final rawLineId =
+        data['line_id'] ?? data['bus_line_id'] ?? data['route_id'];
+    if (rawLineId == null) {
+      return null;
+    }
+    final value = rawLineId.toString().trim();
+    return value.isEmpty ? null : value;
+  }
+
+  double? _parseSpeedValue(dynamic value) {
+    if (value == null) {
+      return null;
+    }
+    if (value is num) {
+      return value.toDouble();
+    }
+    if (value is String) {
+      return double.tryParse(value);
+    }
+    return null;
+  }
+
+  int? _normalizeEtaMinutes(dynamic minutesValue, dynamic secondsValue) {
+    int? minutes;
+    if (minutesValue is num && minutesValue.isFinite) {
+      minutes = minutesValue.ceil();
+    } else if (minutesValue is String) {
+      final parsed = double.tryParse(minutesValue);
+      if (parsed != null && parsed.isFinite) {
+        minutes = parsed.ceil();
+      }
+    }
+
+    if (minutes == null && secondsValue != null) {
+      double? seconds;
+      if (secondsValue is num && secondsValue.isFinite) {
+        seconds = secondsValue.toDouble();
+      } else if (secondsValue is String) {
+        seconds = double.tryParse(secondsValue);
+      }
+      if (seconds != null && seconds.isFinite) {
+        minutes = (seconds / 60).ceil();
+      }
+    }
+
+    return minutes;
+  }
+
+  void _storeServerEtaFromPayload(String busId, Map<String, dynamic> data) {
+    final dynamic container = data['eta'] is Map<String, dynamic>
+        ? data['eta']
+        : data;
+    if (container is! Map<String, dynamic>) {
+      _serverEtaByBus.remove(busId);
+      return;
+    }
+
+    final dynamic etaList = container['eta_to_each_stop'];
+    if (etaList is! List) {
+      _serverEtaByBus.remove(busId);
+      return;
+    }
+
+    final Map<String, int> etaByStop = {};
+    for (final entry in etaList) {
+      if (entry is Map) {
+        final stopId = entry['stop_id']?.toString();
+        if (stopId == null || stopId.isEmpty) continue;
+
+        final minutes = _normalizeEtaMinutes(
+          entry['eta_minutes'],
+          entry['eta_seconds'],
+        );
+        if (minutes != null) {
+          etaByStop[stopId] = minutes;
+        }
+      }
+    }
+
+    if (etaByStop.isNotEmpty) {
+      _serverEtaByBus[busId] = etaByStop;
+    } else {
+      _serverEtaByBus.remove(busId);
+    }
+  }
+
+  void _clearEtaForBus(String busId) {
+    _serverEtaByBus.remove(busId);
   }
 
   /// Check if bus is near any stops and notify
@@ -265,6 +425,8 @@ class TrackingService {
       await _loadRealDataFromServer();
       // الاتصال بـ WebSocket للحصول على تحديثات مباشرة
       connectToWebSocket();
+      // Start periodic staleness checks to remove buses that stopped reporting
+      _startStalenessTimer();
     }
   }
 
@@ -300,10 +462,17 @@ class TrackingService {
         'ngrok-skip-browser-warning': 'true', // Required for ngrok
       };
 
-      final stopsResponse = await http.get(
-        Uri.parse('$_apiUrl/api/bus-stops/'),
-        headers: headers,
-      );
+      // Timeout for API requests to prevent hanging
+      const timeout = Duration(seconds: 20);
+
+      final stopsResponse = await http
+          .get(Uri.parse('$_apiUrl/api/bus-stops/'), headers: headers)
+          .timeout(
+            timeout,
+            onTimeout: () {
+              throw Exception('Request timeout - bus stops');
+            },
+          );
       if (stopsResponse.statusCode == 200) {
         final List<dynamic> stopsJson = json.decode(stopsResponse.body);
         final List<BusStop> stops = stopsJson
@@ -320,17 +489,23 @@ class TrackingService {
 
       // جلب الباصات - API يرجع is_active لكل باص
       // Fetch buses - API returns is_active for each bus
-      final busesResponse = await http.get(
-        Uri.parse('$_apiUrl/api/buses/'),
-        headers: headers,
-      );
+      final busesResponse = await http
+          .get(Uri.parse('$_apiUrl/api/buses/'), headers: headers)
+          .timeout(
+            timeout,
+            onTimeout: () {
+              throw Exception('Request timeout - buses');
+            },
+          );
       if (busesResponse.statusCode == 200) {
         final List<dynamic> busesJson = json.decode(busesResponse.body);
         // عرض فقط الباصات النشطة (تطبيق السائق شغال)
         final List<Bus> allBuses = busesJson
             .map((json) => Bus.fromJson(json))
             .toList();
-        final List<Bus> activeBuses = allBuses.where((bus) => bus.isActive).toList();
+        final List<Bus> activeBuses = allBuses
+            .where((bus) => bus.isActive)
+            .toList();
         _buses.clear();
         _buses.addAll(activeBuses);
         _emitBusesIfChanged();
@@ -341,10 +516,14 @@ class TrackingService {
         throw Exception('Failed to load buses: ${busesResponse.statusCode}');
       }
 
-      final linesResponse = await http.get(
-        Uri.parse('$_apiUrl/api/bus-lines/'),
-        headers: headers,
-      );
+      final linesResponse = await http
+          .get(Uri.parse('$_apiUrl/api/bus-lines/'), headers: headers)
+          .timeout(
+            timeout,
+            onTimeout: () {
+              throw Exception('Request timeout - bus lines');
+            },
+          );
       if (linesResponse.statusCode == 200) {
         final List<dynamic> linesJson = json.decode(linesResponse.body);
         final List<BusLine> lines = linesJson
@@ -373,11 +552,113 @@ class TrackingService {
   // دالة dispose (تبقى كما هي)
   void dispose() {
     disconnectWebSocket();
+    _stopStalenessTimer();
     _busController.close();
     _busStopsController.close();
     _busLinesController.close();
     _busStopProximityController.close();
     debugPrint('[log] TrackingService disposed and all streams closed.');
+  }
+
+  // --- Staleness timer control ---
+  void _startStalenessTimer() {
+    _stalenessTimer ??= Timer.periodic(_stalenessCheckInterval, (_) {
+      try {
+        _removeStaleBuses();
+      } catch (e) {
+        debugPrint('[Staleness] Error during stale check: $e');
+      }
+    });
+    debugPrint(
+      '[Staleness] Started staleness timer (${_stalenessCheckInterval.inSeconds}s)',
+    );
+  }
+
+  void _stopStalenessTimer() {
+    _stalenessTimer?.cancel();
+    _stalenessTimer = null;
+    debugPrint('[Staleness] Stopped staleness timer');
+  }
+
+  void _removeStaleBuses() {
+    if (_buses.isEmpty) return;
+
+    final now = DateTime.now();
+    final List<String> toRemove = [];
+
+    // Check each bus for staleness with debounce
+    for (final bus in _buses) {
+      final isStale =
+          bus.lastUpdate == null ||
+          now.difference(bus.lastUpdate!).compareTo(_stalenessThreshold) > 0;
+
+      if (isStale) {
+        // Increment stale counter
+        _staleCounters[bus.id] = (_staleCounters[bus.id] ?? 0) + 1;
+        debugPrint(
+          '[Staleness] Bus ${bus.id} stale count: ${_staleCounters[bus.id]}/$_staleCountThreshold',
+        );
+
+        // Only remove if exceeded threshold
+        if (_staleCounters[bus.id]! >= _staleCountThreshold) {
+          toRemove.add(bus.id);
+        }
+      } else {
+        // Reset counter if bus is fresh
+        _staleCounters.remove(bus.id);
+      }
+    }
+
+    if (toRemove.isNotEmpty) {
+      _buses.removeWhere((b) => toRemove.contains(b.id));
+      // Clean up counters for removed buses
+      for (final id in toRemove) {
+        _staleCounters.remove(id);
+        _clearEtaForBus(id);
+      }
+
+      // Force immediate emission so UI updates to remove stale buses
+      _lastBusEmit = DateTime.fromMillisecondsSinceEpoch(0);
+      _busesSig = _hashList<Bus>(
+        _buses,
+        (b) => _hashValues([
+          b.id.hashCode,
+          (b.position.latitude * 10000).round(),
+          (b.position.longitude * 10000).round(),
+          b.lineId.hashCode,
+          b.status.index,
+        ]),
+      );
+      _busController.add(List<Bus>.unmodifiable(_buses));
+      debugPrint(
+        '[Staleness] Removed ${toRemove.length} stale buses (${toRemove.join(", ")}); ${_buses.length} remain',
+      );
+    }
+  }
+
+  /// Remove a specific bus by ID (used for bus_inactive events)
+  void _removeBusById(String busId) {
+    final removed = _buses.any((b) => b.id == busId);
+    if (removed) {
+      _buses.removeWhere((b) => b.id == busId);
+      _staleCounters.remove(busId);
+      _clearEtaForBus(busId);
+
+      // Force immediate emission
+      _lastBusEmit = DateTime.fromMillisecondsSinceEpoch(0);
+      _busesSig = _hashList<Bus>(
+        _buses,
+        (b) => _hashValues([
+          b.id.hashCode,
+          (b.position.latitude * 10000).round(),
+          (b.position.longitude * 10000).round(),
+          b.lineId.hashCode,
+          b.status.index,
+        ]),
+      );
+      _busController.add(List<Bus>.unmodifiable(_buses));
+      debugPrint('[RemoveBus] Removed bus $busId; ${_buses.length} remain');
+    }
   }
 
   // --- Helpers: emit only when content changed (cheap signatures) ---
@@ -527,6 +808,7 @@ class TrackingService {
         return null;
       }
       final busLine = _busLines[lineIndex];
+      final serverEtaForBus = _serverEtaByBus[busId];
 
       // Use ordered stops if available, otherwise fall back to regular stops
       final useOrderedStops = busLine.orderedStops.isNotEmpty;
@@ -552,9 +834,9 @@ class TrackingService {
         '[UpcomingStops] Processing ${stopsToUse.length} stops for bus $busId (ordered: $useOrderedStops)',
       );
 
-      // Calculate distances to all stops
-      final List<UpcomingStop> allStops = [];
-
+      // Identify the nearest stop to current bus position (by direct distance)
+      int nearestIndex = 0;
+      double nearestDistance = double.infinity;
       for (int i = 0; i < stopsToUse.length; i++) {
         final stop = stopsToUse[i];
         final distance = Geolocator.distanceBetween(
@@ -563,60 +845,88 @@ class TrackingService {
           stop.position.latitude,
           stop.position.longitude,
         );
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearestIndex = i;
+        }
+      }
 
-        // Determine if this stop has been passed
-        bool isPassed = false;
+      // Build a circular sequence starting from the nearest stop to keep the route order
+      final List<BusStop> orderedUpcoming = [
+        ...stopsToUse.sublist(nearestIndex),
+        ...stopsToUse.sublist(0, nearestIndex),
+      ];
 
-        if (i < stopsToUse.length - 1) {
-          final nextStop = stopsToUse[i + 1];
-          final distanceToNext = Geolocator.distanceBetween(
+      // Prepare passed stops (those before nearestIndex in the original order)
+      final List<UpcomingStop> passedStops = stopsToUse
+          .sublist(0, nearestIndex)
+          .map((stop) {
+            final originalIndex = stopsToUse.indexOf(stop);
+            return UpcomingStop(
+              stop: stop,
+              estimatedTimeMinutes: -1,
+              distanceMeters: 0,
+              stopIndex: originalIndex,
+              isPassed: true,
+            );
+          })
+          .toList();
+
+      // Calculate cumulative distance along the line (circular) to keep ETA monotonic
+      final double busSpeedKmh = bus.currentSpeed;
+      final double speedMps = busSpeedKmh * 1000 / 3600;
+      double runningDistance = 0;
+
+      final List<UpcomingStop> upcomingStops = [];
+      for (int i = 0; i < orderedUpcoming.length; i++) {
+        final stop = orderedUpcoming[i];
+
+        if (i == 0) {
+          // distance from bus to the first upcoming stop
+          runningDistance = Geolocator.distanceBetween(
             bus.position.latitude,
             bus.position.longitude,
-            nextStop.position.latitude,
-            nextStop.position.longitude,
+            stop.position.latitude,
+            stop.position.longitude,
           );
-
-          // If current stop is far (>50m) and next stop is closer, consider it passed
-          if (distance > 50 && distanceToNext < distance) {
-            isPassed = true;
-          }
+        } else {
+          final prevStop = orderedUpcoming[i - 1];
+          runningDistance += Geolocator.distanceBetween(
+            prevStop.position.latitude,
+            prevStop.position.longitude,
+            stop.position.latitude,
+            stop.position.longitude,
+          );
         }
 
         // Calculate estimated time
-        // Use server-provided timing if available from ordered stops
         int estimatedMinutes;
-        if (useOrderedStops && i < busLine.orderedStops.length) {
-          final orderedStop = busLine.orderedStops[i];
-          // Use server timing as base, adjust based on distance
-          estimatedMinutes = orderedStop.estimatedMinutesFromStart;
+        final String stopIdKey = stop.id.toString();
+        final int? serverEtaMinutes = serverEtaForBus?[stopIdKey];
+
+        if (serverEtaMinutes != null) {
+          // Use real-time ETA pushed by the server over WebSocket
+          estimatedMinutes = serverEtaMinutes;
+        } else if (busSpeedKmh < 1.0) {
+          estimatedMinutes = -1; // الباص متوقف
         } else {
-          // Fallback: Average bus speed in urban areas: 20 km/h = 5.56 m/s
-          const double avgSpeedMps = 5.56;
-          estimatedMinutes = (distance / avgSpeedMps / 60).ceil();
+          estimatedMinutes = (runningDistance / speedMps / 60).ceil();
         }
 
-        allStops.add(
+        final originalIndex = (nearestIndex + i) % stopsToUse.length;
+        upcomingStops.add(
           UpcomingStop(
             stop: stop,
             estimatedTimeMinutes: estimatedMinutes,
-            distanceMeters: distance,
-            stopIndex: i,
-            isPassed: isPassed,
+            distanceMeters: runningDistance,
+            stopIndex: originalIndex,
+            isPassed: false,
           ),
         );
       }
 
-      // Separate into passed and upcoming
-      final passedStops = allStops.where((s) => s.isPassed).toList();
-      final upcomingStops = allStops.where((s) => !s.isPassed).toList();
-
-      // Sort upcoming by distance (closest first)
-      upcomingStops.sort(
-        (a, b) => a.distanceMeters.compareTo(b.distanceMeters),
-      );
-
       debugPrint(
-        '[UpcomingStops] Found ${upcomingStops.length} upcoming stops, ${passedStops.length} passed',
+        '[UpcomingStops] Found ${upcomingStops.length} upcoming stops, ${passedStops.length} passed (circular order preserved)',
       );
 
       return BusStopInfo(

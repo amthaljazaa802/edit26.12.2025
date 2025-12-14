@@ -6,6 +6,16 @@ import '../../../repositories/transport_repository.dart';
 import '../../../models/bus.dart';
 import '../../../models/bus_stop.dart';
 
+enum SearchResultType { stop, bus }
+
+class SearchResult {
+  final SearchResultType type;
+  final String id;
+
+  const SearchResult.stop(this.id) : type = SearchResultType.stop;
+  const SearchResult.bus(this.id) : type = SearchResultType.bus;
+}
+
 class SearchOverlay extends StatefulWidget {
   final MapFilter currentFilter;
   final Function(MapFilter) onFilterChanged;
@@ -34,7 +44,7 @@ class _SearchOverlayState extends State<SearchOverlay> {
   @override
   void initState() {
     super.initState();
-    _selectedFilter = widget.currentFilter;
+    _selectedFilter = MapFilter.all;
     _updateFilteredData();
     _searchController.addListener(_onSearchChanged);
   }
@@ -47,6 +57,9 @@ class _SearchOverlayState extends State<SearchOverlay> {
   }
 
   void _updateFilteredData() {
+    // Force search results to ignore filters and always show all matches
+    _selectedFilter = MapFilter.all;
+
     // Filter buses
     _filteredBuses = widget.repository.buses.where((bus) {
       final matchesSearch =
@@ -142,8 +155,9 @@ class _SearchOverlayState extends State<SearchOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    // Force a light surface so search UI never inherits dark mode backgrounds
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
+      backgroundColor: const Color(0xFFF6F7FB),
       body: SafeArea(
         child: Column(
           children: [
@@ -170,7 +184,7 @@ class _SearchOverlayState extends State<SearchOverlay> {
                       color: Color(0xFF2C3E50),
                     ),
                     onPressed: () {
-                      widget.onFilterChanged(_selectedFilter);
+                      widget.onFilterChanged(MapFilter.all);
                       Navigator.pop(context);
                     },
                   ),
@@ -199,35 +213,6 @@ class _SearchOverlayState extends State<SearchOverlay> {
               ),
             ),
 
-            // Filter Chips
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 16),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _buildFilterChip('الكل', MapFilter.all, Icons.apps),
-                    const SizedBox(width: 8),
-                    _buildFilterChip(
-                      'بالقرب مني',
-                      MapFilter.nearMe,
-                      Icons.near_me,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildFilterChip('محطات', MapFilter.busStops, Icons.place),
-                    const SizedBox(width: 8),
-                    _buildFilterChip(
-                      'حافلات',
-                      MapFilter.buses,
-                      Icons.directions_bus,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
             const SizedBox(height: 24),
 
             // Results Section
@@ -251,6 +236,9 @@ class _SearchOverlayState extends State<SearchOverlay> {
                         child: _buildStationCard(
                           stop.name,
                           distance != null ? _formatDistance(distance) : 'موقف',
+                          onTap: () {
+                            Navigator.pop(context, SearchResult.stop(stop.id));
+                          },
                         ),
                       );
                     }).toList(),
@@ -262,14 +250,14 @@ class _SearchOverlayState extends State<SearchOverlay> {
                     _buildSectionHeader('الحافلات (${_filteredBuses.length})'),
                     const SizedBox(height: 12),
                     ..._filteredBuses.map((bus) {
-                      final lineName =
-                          _getLineNameById(bus.lineId) ?? 'خط غير معروف';
                       final distance = widget.userLocation != null
                           ? _calculateDistance(
                               widget.userLocation!,
                               bus.position,
                             )
                           : null;
+                      final lineName =
+                          _getLineNameById(bus.lineId) ?? 'حافلة غير معروفة';
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: _buildBusCard(
@@ -278,80 +266,29 @@ class _SearchOverlayState extends State<SearchOverlay> {
                           _getBusStatusText(bus.status),
                           _getBusStatusColor(bus.status),
                           distance != null ? _formatDistance(distance) : null,
+                          onTap: () {
+                            Navigator.pop(context, SearchResult.bus(bus.id));
+                          },
                         ),
                       );
                     }).toList(),
                   ],
 
-                  // Empty state
                   if (_filteredStops.isEmpty && _filteredBuses.isEmpty)
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(32),
-                        child: Column(
-                          children: [
-                            Icon(
-                              Icons.search_off,
-                              size: 64,
-                              color: Colors.grey[400],
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              _searchQuery.isNotEmpty
-                                  ? 'لا توجد نتائج للبحث'
-                                  : 'لا توجد بيانات',
-                              style: TextStyle(
-                                fontSize: 16,
-                                color: Colors.grey[600],
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
+                    const Padding(
+                      padding: EdgeInsets.only(top: 32),
+                      child: Center(
+                        child: Text(
+                          'لا توجد نتائج مطابقة',
+                          style: TextStyle(
+                            fontSize: 15,
+                            color: Color(0xFF2C3E50),
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
                 ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFilterChip(String label, MapFilter filter, IconData icon) {
-    final isSelected = _selectedFilter == filter;
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _selectedFilter = filter;
-          _updateFilteredData();
-        });
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF2C3E50) : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF2C3E50) : Colors.grey.shade300,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 18,
-              color: isSelected ? Colors.white : const Color(0xFF2C3E50),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: isSelected ? Colors.white : const Color(0xFF2C3E50),
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                fontSize: 14,
               ),
             ),
           ],
@@ -405,53 +342,65 @@ class _SearchOverlayState extends State<SearchOverlay> {
     );
   }
 
-  Widget _buildStationCard(String name, String distance) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: const Color(0xFF2C3E50).withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
+  Widget _buildStationCard(
+    String name,
+    String distance, {
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
             ),
-            child: const Icon(Icons.place, color: Color(0xFF2C3E50), size: 24),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF2C3E50),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: const Color(0xFF2C3E50).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.place,
+                color: Color(0xFF2C3E50),
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF2C3E50),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'محطة • $distance',
-                  style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    'محطة • $distance',
+                    style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -461,85 +410,92 @@ class _SearchOverlayState extends State<SearchOverlay> {
     String subtitle,
     String statusText,
     Color statusColor,
-    String? distance,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: statusColor.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
+    String? distance, {
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
             ),
-            child: Icon(Icons.directions_bus, color: statusColor, size: 24),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF2C3E50),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-                ),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: statusColor.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  statusText,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: statusColor,
-                  ),
-                ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
               ),
-              if (distance != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  distance,
-                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              child: Icon(Icons.directions_bus, color: statusColor, size: 24),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF2C3E50),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: statusColor.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Text(
+                    statusText,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: statusColor,
+                    ),
+                  ),
                 ),
+                if (distance != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    distance,
+                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                  ),
+                ],
               ],
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }

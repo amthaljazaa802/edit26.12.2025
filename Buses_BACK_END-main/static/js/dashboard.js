@@ -1,6 +1,25 @@
 // BusTrackingSystem/static/js/dashboard.js
 // محسّن ليطابق تصميم التطبيقات الحديثة
 
+// Translation helper
+const t = (key, fallback) => window.localizationManager ? window.localizationManager.translate(key) : fallback;
+
+// CSRF helper for unsafe requests
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+
 console.log('🚀 Dashboard.js loaded successfully!');
 console.log('📦 Leaflet available?', typeof L !== 'undefined');
 
@@ -9,7 +28,7 @@ window.refreshDashboard = function() {
     const btn = document.getElementById('refresh-btn');
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = '<span class="material-icons text-xl animate-spin">refresh</span><span>جاري التحديث...</span>';
+            btn.innerHTML = '<img src="/static/icons/schedule.svg" class="w-5 h-5 animate-spin" alt=""/><span class="ml-1">جاري التحديث...</span>';
     }
     
     // Refresh all data
@@ -23,7 +42,7 @@ window.refreshDashboard = function() {
     setTimeout(() => {
         if (btn) {
             btn.disabled = false;
-            btn.innerHTML = '<span class="material-icons text-xl">refresh</span><span data-i18n="dashboard.buttons.refresh">تحديث</span>';
+            btn.innerHTML = '<img src="/static/icons/schedule.svg" class="w-5 h-5" alt=""/><span class="ml-1" data-i18n="dashboard.buttons.refresh">تحديث</span>';
         }
     }, 1000);
 };
@@ -33,9 +52,9 @@ window.updateLastUpdateTime = function() {
     const lastUpdate = document.getElementById('last-update');
     if (lastUpdate) {
         const now = new Date();
-        const timeStr = now.toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const timeStr = now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         lastUpdate.innerHTML = `
-            <span class="material-icons text-lg">schedule</span>
+            <img src="/static/icons/schedule.svg" class="w-5 h-5" alt=""/>
             <span>${timeStr}</span>
         `;
     }
@@ -60,19 +79,19 @@ function initDashboard() {
         if (diff < 3600) return window.i18n.getTextFormatted('dashboard.time.minutesAgo', Math.floor(diff / 60));
         if (diff < 86400) return window.i18n.getTextFormatted('dashboard.time.hoursAgo', Math.floor(diff / 3600));
         const lang = localStorage.getItem('language') || 'ar';
-        return date.toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US');
+        return date.toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US');
     }
 
     // الحصول على نوع الحالة مع اللون والأيقونة
     function getStatusBadge(status) {
         const statusMap = {
-            'active': { text: window.i18n.getText('dashboard.status.active'), class: 'status-badge status-active', icon: 'check_circle' },
-            'inactive': { text: window.i18n.getText('dashboard.status.inactive'), class: 'status-badge status-inactive', icon: 'cancel' },
-            'on_route': { text: window.i18n.getText('dashboard.status.onRoute'), class: 'status-badge status-active', icon: 'directions' },
-            'delayed': { text: window.i18n.getText('dashboard.status.delayed'), class: 'status-badge status-warning', icon: 'schedule' },
-            'off_route': { text: window.i18n.getText('dashboard.status.offRoute'), class: 'status-badge status-danger', icon: 'warning' },
+            'active': { text: window.i18n.getText('dashboard.status.active'), class: 'status-badge status-active', icon: '/static/icons/check_circle.svg' },
+            'inactive': { text: window.i18n.getText('dashboard.status.inactive'), class: 'status-badge status-inactive', icon: '/static/icons/warning.svg' },
+            'on_route': { text: window.i18n.getText('dashboard.status.onRoute'), class: 'status-badge status-active', icon: '/static/icons/route.svg' },
+            'delayed': { text: window.i18n.getText('dashboard.status.delayed'), class: 'status-badge status-warning', icon: '/static/icons/schedule.svg' },
+            'off_route': { text: window.i18n.getText('dashboard.status.offRoute'), class: 'status-badge status-danger', icon: '/static/icons/warning.svg' },
         };
-        return statusMap[status] || { text: window.i18n.getText('dashboard.status.unknown'), class: 'status-badge status-inactive', icon: 'help' };
+        return statusMap[status] || { text: window.i18n.getText('dashboard.status.unknown'), class: 'status-badge status-inactive', icon: '/static/icons/warning.svg' };
     }
 
     // جلب وعرض مقاييس لوحة التحكم الرئيسية
@@ -112,7 +131,7 @@ function initDashboard() {
                             <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">${window.i18n.getTextFormatted('dashboard.metrics.activeBuses', activeBuses)}</p>
                         </div>
                         <div class="w-12 h-12 bg-primary/10 rounded-lg flex items-center justify-center">
-                            <span class="material-symbols-outlined text-primary text-2xl">directions_bus</span>
+                            <img src="/static/icons/directions_bus.svg" class="w-7 h-7" alt=""/>
                         </div>
                     </div>
                 </div>
@@ -124,7 +143,7 @@ function initDashboard() {
                             <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">${window.i18n.getText('dashboard.metrics.activeRoute')}</p>
                         </div>
                         <div class="w-12 h-12 bg-info/10 rounded-lg flex items-center justify-center">
-                            <span class="material-symbols-outlined text-info text-2xl">route</span>
+                            <img src="/static/icons/route.svg" class="w-7 h-7" alt=""/>
                         </div>
                     </div>
                 </div>
@@ -136,7 +155,7 @@ function initDashboard() {
                             <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">${window.i18n.getText('dashboard.metrics.availableStop')}</p>
                         </div>
                         <div class="w-12 h-12 bg-success/10 rounded-lg flex items-center justify-center">
-                            <span class="material-symbols-outlined text-success text-2xl">location_on</span>
+                            <img src="/static/icons/location_on.svg" class="w-7 h-7" alt=""/>
                         </div>
                     </div>
                 </div>
@@ -148,7 +167,7 @@ function initDashboard() {
                             <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">${window.i18n.getText('dashboard.metrics.activeAlert')}</p>
                         </div>
                         <div class="w-12 h-12 ${activeAlerts > 0 ? 'bg-warning/10' : 'bg-success/10'} rounded-lg flex items-center justify-center">
-                            <span class="material-symbols-outlined ${activeAlerts > 0 ? 'text-warning' : 'text-success'} text-2xl">notifications_active</span>
+                            <img src="/static/icons/warning.svg" class="w-7 h-7" alt=""/>
                         </div>
                     </div>
                 </div>
@@ -185,12 +204,12 @@ function initDashboard() {
                     
                     const row = `
                         <tr class="border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/30 transition-smooth">
-                            <td class="px-6 py-4 text-right text-sm font-medium text-gray-900 dark:text-white">${bus.bus_id || 'N/A'}</td>
-                            <td class="px-6 py-4 text-right text-sm text-gray-700 dark:text-gray-300 font-mono">${bus.license_plate || 'N/A'}</td>
+                            <td class="px-6 py-4 text-right text-sm font-medium text-gray-900 dark:text-white">${bus.bus_id || t('common.na', 'N/A')}</td>
+                            <td class="px-6 py-4 text-right text-sm text-gray-700 dark:text-gray-300 font-mono">${bus.license_plate || t('common.na', 'N/A')}</td>
                             <td class="px-6 py-4 text-right text-sm text-gray-700 dark:text-gray-300">${routeName}</td>
                             <td class="px-6 py-4 text-right text-sm">
-                                <span class="${status.class}">
-                                    <span class="material-symbols-outlined text-sm">${status.icon}</span>
+                                <span class="${status.class} flex items-center gap-1">
+                                    <img src="${status.icon}" class="w-4 h-4" alt=""/>
                                     ${status.text}
                                 </span>
                             </td>
@@ -210,6 +229,37 @@ function initDashboard() {
     }
 
     // جلب وعرض التنبيهات النشطة
+    async function resolveAlert(alertId, alertCard) {
+        if (!alertId) return;
+        try {
+            const response = await fetch(`/api/alerts/${alertId}/`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRFToken': getCookie('csrftoken')
+                }
+            });
+
+            if (response.ok) {
+                if (alertCard) {
+                    alertCard.remove();
+                }
+
+                // If no alerts remain, refresh to show empty state
+                if (!alertsContainer.querySelector('.alert-card')) {
+                    fetchActiveAlerts();
+                }
+
+                if (typeof fetchDashboardMetrics === 'function') {
+                    fetchDashboardMetrics();
+                }
+            } else {
+                console.error('Failed to resolve alert:', await response.text());
+            }
+        } catch (err) {
+            console.error('Error resolving alert:', err);
+        }
+    }
+
     async function fetchActiveAlerts() {
         if (!alertsContainer) return;
         try {
@@ -222,10 +272,12 @@ function initDashboard() {
 
             if (activeAlerts.length > 0) {
                 activeAlerts.forEach(alert => {
+                    const alertId = alert.alert_id || alert.id;
+                    if (!alertId) return; // skip malformed records
                     const busIdentifier = alert.bus ? alert.bus.license_plate || alert.bus.bus_id : window.i18n.getText('dashboard.alerts.unknown');
                     const alertType = alert.alert_type === 'OFF_ROUTE' ? window.i18n.getText('dashboard.status.offRoute') : alert.alert_type;
                     const alertHtml = `
-                        <div class="bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 rounded-lg p-4 flex items-start gap-3">
+                        <div class="bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 rounded-lg p-4 flex items-start gap-3 alert-card" data-alert-id="${alertId}">
                             <div class="flex-shrink-0">
                                 <span class="material-symbols-outlined text-red-500 text-2xl">warning</span>
                             </div>
@@ -234,7 +286,7 @@ function initDashboard() {
                                 <p class="text-sm text-red-700 dark:text-red-400 mt-1">${alertType}</p>
                                 <p class="text-xs text-red-600 dark:text-red-500 mt-2">${alert.message || ''}</p>
                             </div>
-                            <button class="flex-shrink-0 text-red-500 hover:text-red-700 dark:hover:text-red-300">
+                            <button class="flex-shrink-0 text-red-500 hover:text-red-700 dark:hover:text-red-300" data-alert-id="${alertId}" aria-label="${window.i18n.getText('dashboard.alerts.dismiss') || 'Dismiss alert'}">
                                 <span class="material-symbols-outlined">close</span>
                             </button>
                         </div>
@@ -253,6 +305,17 @@ function initDashboard() {
             console.error('Failed to fetch alerts:', error);
             alertsContainer.innerHTML = `<p class="text-center text-red-500">${window.i18n.getText('dashboard.errors.loadAlerts')}</p>`;
         }
+    }
+
+    // Delegate click handling for dismiss buttons
+    if (alertsContainer) {
+        alertsContainer.addEventListener('click', (event) => {
+            const button = event.target.closest('button[data-alert-id]');
+            if (!button) return;
+            const alertId = button.dataset.alertId;
+            const alertCard = button.closest('.alert-card');
+            resolveAlert(alertId, alertCard);
+        });
     }
 
     // تحديث البيانات كل 10 ثواني
@@ -455,16 +518,15 @@ window.fetchBusLocations = async function() {
             const busId = bus.bus_id || bus.id;
             const isActive = bus.is_active === true;
             const hasLocation = bus.current_location && bus.current_location.latitude && bus.current_location.longitude;
-            
-            // فقط الباصات النشطة (تطبيق السائق شغال) تظهر على الخريطة
-            if (isActive && hasLocation) {
-                console.log(`✅ Bus ${bus.license_plate} is ACTIVE - showing on map`);
+
+            // أبقِ الباص على الخريطة طالما لديه إحداثيات، حتى لو غير نشط؛ فقط غيّر الحالة إلى "خارج الخدمة"
+            if (hasLocation) {
+                if (isActive) activeBusCount++;
                 updateBusMarker(bus);
-                activeBusCount++;
             } else {
-                // إزالة الباص فوراً عند توقف تطبيق السائق
+                // لا توجد إحداثيات: أزل العلامة
                 if (busMarkers[busId]) {
-                    console.log(`🔴 Bus ${bus.license_plate} is INACTIVE - removing from map`);
+                    console.log(`🔴 Bus ${bus.license_plate} has no location - removing from map`);
                     window.liveMap.removeLayer(busMarkers[busId]);
                     delete busMarkers[busId];
                 }
@@ -490,8 +552,11 @@ window.updateBusMarker = function(bus) {
     
     if (!lat || !lng || isNaN(lat) || isNaN(lng)) return;
 
-    // Determine status based on is_active field
-    const isActive = bus.is_active === true;
+    // Determine status with grace period on last_update to avoid flicker
+    const lastUpdateDate = bus.last_update ? new Date(bus.last_update) : null;
+    const ageSeconds = lastUpdateDate ? (Date.now() - lastUpdateDate.getTime()) / 1000 : null;
+    const isRecent = ageSeconds !== null && ageSeconds < 45; // grace window
+    const isActive = bus.is_active === true || isRecent;
     
     // Determine marker color based on real status
     let color = isActive ? '#10b981' : '#9ca3af'; // green if active, gray if inactive
@@ -642,31 +707,33 @@ window.updateBusMarker = function(bus) {
                 </div>
                 
                 <!-- Speed & Driver Row -->
-                <div style="display: flex; gap: 8px;">
+                <div style="display: flex; gap: 10px;">
                     <!-- Speed -->
                     <div style="
                         flex: 1;
-                        background: #F5F7FA;
-                        border-radius: 10px;
-                        padding: 10px;
+                        background: #F8FAFC;
+                        border: 1px solid #E5E7EB;
+                        border-radius: 12px;
+                        padding: 12px 10px;
                         text-align: center;
                     ">
-                        <span class="material-icons" style="font-size: 18px; color: #3B82F6;">speed</span>
-                        <div style="color: #6B7280; font-size: 9px; margin-top: 2px;">السرعة</div>
-                        <div style="color: #2C3E50; font-weight: bold; font-size: 13px;">${speed} كم/س</div>
+                        <span class="material-icons" style="font-size: 20px; color: #2563EB;">speed</span>
+                        <div style="color: #6B7280; font-size: 10px; margin-top: 4px;">السرعة</div>
+                        <div style="color: #111827; font-weight: 800; font-size: 15px; margin-top: 2px;">${speed} كم/س</div>
                     </div>
                     
                     <!-- Driver -->
                     <div style="
                         flex: 1;
-                        background: #F5F7FA;
-                        border-radius: 10px;
-                        padding: 10px;
+                        background: #F8FAFC;
+                        border: 1px solid #E5E7EB;
+                        border-radius: 12px;
+                        padding: 12px 10px;
                         text-align: center;
                     ">
-                        <span class="material-icons" style="font-size: 18px; color: #8B5CF6;">person</span>
-                        <div style="color: #6B7280; font-size: 9px; margin-top: 2px;">السائق</div>
-                        <div style="color: #2C3E50; font-weight: bold; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${driverName}</div>
+                        <span class="material-icons" style="font-size: 20px; color: #7C3AED;">person</span>
+                        <div style="color: #6B7280; font-size: 10px; margin-top: 4px;">السائق</div>
+                        <div style="color: #111827; font-weight: 800; font-size: 14px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${driverName}</div>
                     </div>
                 </div>
                 
@@ -728,7 +795,7 @@ function formatTimeAgo(dateString) {
     if (diff < 60) return 'الآن';
     if (diff < 3600) return `منذ ${Math.floor(diff / 60)} دقيقة`;
     if (diff < 86400) return `منذ ${Math.floor(diff / 3600)} ساعة`;
-    return date.toLocaleDateString('ar-SA');
+    return date.toLocaleDateString('ar-EG');
 }
 
 // Setup WebSocket connection for real-time updates
@@ -774,9 +841,10 @@ function setupWebSocket() {
             clearTimeout(wsTimeout);
             console.log('✅ WebSocket connected for live tracking');
             if (wsStatus) {
+                const connectedText = window.localizationManager ? window.localizationManager.translate('dashboard.map.connected') : 'متصل مباشر';
                 wsStatus.innerHTML = `
                     <span class="w-2 h-2 bg-success rounded-full animate-pulse"></span>
-                    <span>متصل مباشر</span>
+                    <span>${connectedText}</span>
                 `;
                 wsStatus.className = 'flex items-center gap-1 text-sm text-success';
             }

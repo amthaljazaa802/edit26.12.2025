@@ -114,15 +114,15 @@ flutter:
   # see https://flutter.dev/to/font-from-package
   # pubspec.yaml
 flutter_launcher_icons:
-    # الإعدادات العامة (مطلوبة لـ iOS و Android)
-    android: "launcher_icon"
-    ios: true
-    image_path: "lib/assets/app_icons/MasarLogo.png"
+  # الإعدادات العامة (مطلوبة لـ iOS و Android)
+  android: "launcher_icon"
+  ios: true
+  image_path: "lib/assets/app_icons/mainlogo.png"
 
-    # الإعدادات التكيفية (Adaptive) لنظام Android
-    # الخلفية: أبيض ناصع كما طلبت
-    adaptive_icon_background: "#FFFFFF"
-    # الطبقة الأمامية: الشعار (PNG)
-    adaptive_icon_foreground: "lib/assets/app_icons/MasarLogo.png"
+  # الإعدادات التكيفية (Adaptive) لنظام Android
+  # الخلفية: أبيض ناصع كما طلبت
+  adaptive_icon_background: "#FFFFFF"
+  # الطبقة الأمامية: الشعار (PNG)
+  adaptive_icon_foreground: "lib/assets/app_icons/mainlogo.png"
 
-    min_sdk_android: 21
+  min_sdk_android: 21

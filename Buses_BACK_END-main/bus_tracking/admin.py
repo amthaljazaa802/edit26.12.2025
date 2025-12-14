@@ -1,7 +1,18 @@
 # bus_tracking/admin.py
 
 from django.contrib import admin
-from .models import Bus, BusLine, BusStop, Location, BusLocationLog, Alert, BusLineStop, Driver
+from .models import (
+    Bus,
+    BusLine,
+    BusStop,
+    Location,
+    BusLocationLog,
+    Alert,
+    BusLineStop,
+    Driver,
+    Complaint,
+    DriverAccessKey,
+)
 
 # Inline for BusLineStop to show stops within BusLine admin
 class BusLineStopInline(admin.TabularInline):
@@ -11,6 +22,27 @@ class BusLineStopInline(admin.TabularInline):
     ordering = ('order',)
     verbose_name = "موقف"
     verbose_name_plural = "المواقف في هذا الخط"
+
+
+# Inline for DriverAccessKey to show access info within Driver admin
+class DriverAccessKeyInline(admin.StackedInline):
+    model = DriverAccessKey
+    extra = 0
+    max_num = 1
+    can_delete = False
+    verbose_name = "بيانات الوصول"
+    verbose_name_plural = "بيانات الوصول"
+    fields = (
+        'access_code', 'expires_at', 'is_active', 'device_identifier',
+        'last_login_at', 'rotated_at'
+    )
+    readonly_fields = ('last_login_at', 'device_identifier', 'rotated_at')
+    
+    def has_add_permission(self, request, obj=None):
+        # Allow adding only if driver doesn't have access key yet
+        if obj and hasattr(obj, 'access_key'):
+            return False
+        return True
 
 @admin.register(BusLine)
 class BusLineAdmin(admin.ModelAdmin):
@@ -47,10 +79,30 @@ class BusAdmin(admin.ModelAdmin):
 
 @admin.register(Driver)
 class DriverAdmin(admin.ModelAdmin):
-    list_display = ('driver_name', 'phone_number', 'license_number', 'assigned_bus', 'is_active')
+    list_display = ('driver_name', 'phone_number', 'license_number', 'assigned_bus', 'is_active', 'get_access_code')
     list_filter = ('is_active',)
     search_fields = ('driver_name', 'phone_number', 'license_number')
     list_editable = ('is_active',)
+    inlines = [DriverAccessKeyInline]
+    
+    def get_access_code(self, obj):
+        if hasattr(obj, 'access_key'):
+            return obj.access_key.access_code
+        return '—'
+    get_access_code.short_description = 'الرمز الرباعي'
+
+
+@admin.register(DriverAccessKey)
+class DriverAccessKeyAdmin(admin.ModelAdmin):
+    list_display = ('driver', 'access_code', 'expires_at', 'device_identifier', 'is_active', 'last_login_at')
+    search_fields = ('driver__driver_name', 'access_code', 'device_identifier')
+    list_filter = ('is_active',)
+    actions = ['reset_device_binding']
+
+    @admin.action(description='إعادة تعيين الجهاز الموثوق')
+    def reset_device_binding(self, request, queryset):
+        updated = queryset.update(device_identifier=None)
+        self.message_user(request, f'تمت إعادة تعيين الجهاز لـ {updated} من السائقين.')
 
 @admin.register(Location)
 class LocationAdmin(admin.ModelAdmin):
@@ -71,3 +123,25 @@ class AlertAdmin(admin.ModelAdmin):
     search_fields = ('bus__license_plate', 'description')
     list_editable = ('is_resolved',)
     date_hierarchy = 'timestamp'
+
+
+@admin.register(Complaint)
+class ComplaintAdmin(admin.ModelAdmin):
+    list_display = ('complaint_id', 'complaint_type', 'status', 'bus_info', 'created_at')
+    list_filter = ('complaint_type', 'status', 'created_at')
+    search_fields = ('details', 'bus_info', 'contact_info')
+    list_editable = ('status',)
+    date_hierarchy = 'created_at'
+    readonly_fields = ('created_at', 'updated_at')
+    fieldsets = (
+        ('معلومات الشكوى', {
+            'fields': ('complaint_type', 'details', 'bus_info', 'contact_info')
+        }),
+        ('الحالة', {
+            'fields': ('status', 'admin_notes')
+        }),
+        ('التواريخ', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    )

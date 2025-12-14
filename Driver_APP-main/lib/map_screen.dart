@@ -8,11 +8,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 class MapScreen extends StatefulWidget {
   final String busId;
   final dynamic lineId;
+  final String? busDisplayLabel;
 
   const MapScreen({
     super.key,
     required this.busId,
     required this.lineId,
+    this.busDisplayLabel,
   });
 
   @override
@@ -55,104 +57,218 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final busLabel = widget.busDisplayLabel ?? widget.busId;
+    final lineLabel = widget.lineId.toString();
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('التتبع المباشر فعال'),
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(4.0),
-          child: LinearProgressIndicator(
-            backgroundColor: Colors.transparent,
-            valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+      backgroundColor: const Color(0xFFF5F7FB),
+      body: SafeArea(
+        child: Container(
+          width: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFFE8F5E9), Color(0xFFF5F7FB)],
+            ),
           ),
-        ),
-      ),
-      // --- تعديل: استخدام ListView لحل مشكلة Overflow ---
-      body: ListView(
-        padding: const EdgeInsets.all(20.0),
-        children: [
-          const Icon(Icons.gps_fixed, size: 100, color: Colors.green),
-          const SizedBox(height: 20),
-          const Text(
-            'التتبع المباشر فعال',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 40),
-          Card(
-            elevation: 2,
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                children: [
-                  InfoRow(label: 'رقم الحافلة:', value: widget.busId),
-                  const Divider(),
-                  InfoRow(label: 'رقم الخط:', value: widget.lineId.toString()),
-                  const Divider(),
-                  InfoRow(
-                      label: 'مدة الجلسة:', value: _formatDuration(_duration)),
-                ],
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Header
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: const [
+                        Icon(Icons.gps_fixed,
+                            color: Color(0xFF2E7D32), size: 24),
+                        SizedBox(width: 8),
+                        Text(
+                          'التتبع المباشر فعال',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF1B5E20),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+
+                    // Status card with icon
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 26, horizontal: 20),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 18,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 96,
+                            height: 96,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: const Color(0xFF2E7D32)
+                                  .withValues(alpha: 0.12),
+                              border: Border.all(
+                                color: const Color(0xFF2E7D32)
+                                    .withValues(alpha: 0.45),
+                                width: 3,
+                              ),
+                            ),
+                            child: const Center(
+                              child: Icon(
+                                Icons.gps_fixed,
+                                color: Color(0xFF2E7D32),
+                                size: 42,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          const Text(
+                            'التتبع المباشر فعال',
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1B5E20),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'الموقع يُرسل تلقائياً إلى الخادم',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: Color(0xFF4E5D6A),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 18),
+
+                    // Info card
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 14,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 16),
+                        child: Column(
+                          children: [
+                            InfoRow(label: 'رقم الحافلة:', value: busLabel),
+                            const Divider(height: 22),
+                            InfoRow(label: 'رقم الخط:', value: lineLabel),
+                            const Divider(height: 22),
+                            InfoRow(
+                              label: 'مدة الجلسة:',
+                              value: _formatDuration(_duration),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 28),
+
+                    // Stop button
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.stop_circle_outlined, size: 22),
+                      label: const Text('إيقاف التتبع'),
+                      onPressed: () async {
+                        debugPrint('🔴 MapScreen: Stop button pressed!');
+
+                        final navigator = Navigator.of(context);
+                        final messenger = ScaffoldMessenger.of(context);
+
+                        final service = FlutterBackgroundService();
+                        try {
+                          service.invoke("stopService");
+                          debugPrint(
+                              '🔴 MapScreen: stopService event dispatched');
+                        } catch (e) {
+                          debugPrint(
+                              '❌ MapScreen: Failed to dispatch stopService event: $e');
+                        }
+
+                        debugPrint(
+                            '🔴 MapScreen: About to call stopNativeService via MethodChannel');
+                        const fgChannel =
+                            MethodChannel('com.example.driver_app/foreground');
+                        try {
+                          final result =
+                              await fgChannel.invokeMethod('stopNativeService');
+                          debugPrint(
+                              '✅ MapScreen: Native service stop result: $result');
+                        } catch (e) {
+                          debugPrint(
+                              '❌ MapScreen: Failed to stop native service: $e');
+                        }
+
+                        final prefs = await SharedPreferences.getInstance();
+                        await prefs.remove('active_bus_id');
+                        await prefs.remove('active_line_id');
+                        await prefs.remove('active_bus_display');
+                        await prefs.remove('driver_token');
+
+                        if (!mounted) return;
+
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text('تم إيقاف التتبع.'),
+                            backgroundColor: Colors.redAccent,
+                          ),
+                        );
+
+                        navigator.pushReplacement(
+                          MaterialPageRoute(
+                              builder: (context) => const LoginScreen()),
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFE53935),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        shadowColor: Colors.redAccent.withValues(alpha: 0.35),
+                        elevation: 4,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-          // --- تعديل: إضافة SizedBox لتوفير مسافة قبل الزر ---
-          const SizedBox(height: 40),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.stop_circle_outlined),
-            label: const Text('إيقاف التتبع'),
-            // --- هذا هو الجزء الذي تم تعديله بالكامل لحل التحذير ---
-            onPressed: () async {
-              debugPrint('🔴 MapScreen: Stop button pressed!');
-
-              // 1. التقط كل ما تحتاجه من السياق قبل أي عملية await
-              final navigator = Navigator.of(context);
-              final messenger = ScaffoldMessenger.of(context);
-
-              // 2. قم بتنفيذ العمليات المتزامنة وغير المتزامنة
-              final service = FlutterBackgroundService();
-              service.invoke("stopService");
-              debugPrint(
-                  '🔴 MapScreen: flutter_background_service.stopService invoked');
-
-              // --- إيقاف Native Foreground Service ---
-              debugPrint(
-                  '🔴 MapScreen: About to call stopNativeService via MethodChannel');
-              const fgChannel =
-                  MethodChannel('com.example.driver_app/foreground');
-              try {
-                final result =
-                    await fgChannel.invokeMethod('stopNativeService');
-                debugPrint('✅ MapScreen: Native service stop result: $result');
-              } catch (e) {
-                debugPrint('❌ MapScreen: Failed to stop native service: $e');
-              }
-              // --- نهاية إيقاف Native Service ---
-
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.remove('active_bus_id');
-              await prefs.remove('active_line_id');
-
-              // 3. تحقق من أن الواجهة ما زالت موجودة
-              if (!mounted) return;
-
-              // 4. استخدم المتغيرات التي التقطتها بأمان
-              messenger.showSnackBar(
-                const SnackBar(
-                  content: Text('تم إيقاف التتبع.'),
-                  backgroundColor: Colors.redAccent,
-                ),
-              );
-
-              navigator.pushReplacement(
-                MaterialPageRoute(builder: (context) => const LoginScreen()),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              padding: const EdgeInsets.symmetric(vertical: 15),
-              textStyle: const TextStyle(fontSize: 18),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

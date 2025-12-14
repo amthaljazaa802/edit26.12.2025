@@ -1,4 +1,7 @@
 ﻿document.addEventListener('DOMContentLoaded', function () {
+    // Translation helper
+    const t = (key, fallback) => window.localizationManager ? window.localizationManager.translate(key) : fallback;
+
     const busesTableBody = document.querySelector('#buses-table-body');
     const addBusToggleBtn = document.getElementById('add-bus-toggle-btn');
     const deleteModal = document.getElementById('delete-modal');
@@ -62,7 +65,7 @@
                         <td class="whitespace-nowrap px-6 py-4 font-medium text-gray-900 dark:text-white">New</td>
                         <td class="whitespace-nowrap px-6 py-4"><input type="text" id="add-license-plate" class="bg-gray-100 dark:bg-gray-700 rounded w-full" placeholder="License Plate" required></td>
                         <td class="whitespace-nowrap px-6 py-4"><select id="add-bus-line-select" class="bg-gray-100 dark:bg-gray-700 rounded w-full" required></select></td>
-                        <td class="whitespace-nowrap px-6 py-4 text-gray-600 dark:text-gray-300">N/A</td>
+                        <td class="whitespace-nowrap px-6 py-4 text-gray-600 dark:text-gray-300">${t('common.na', 'N/A')}</td>
                         <td class="whitespace-nowrap px-6 py-4 text-left">
                             <button id="save-new-bus-btn" class="text-primary hover:text-primary/80"><span class="material-icons">save</span></button>
                             <button id="cancel-new-bus-btn" class="text-red-500 hover:text-red-400"><span class="material-icons">cancel</span></button>
@@ -83,7 +86,7 @@
                                 <td class="id-cell whitespace-nowrap px-6 py-4 font-medium text-gray-900 dark:text-white">${bus.bus_id}</td>
                                 <td class="license-plate-cell whitespace-nowrap px-6 py-4"><input type="text" value="${bus.license_plate}" class="bg-white dark:bg-gray-700 rounded w-full"></td>
                                 <td class="bus-line-cell whitespace-nowrap px-6 py-4"><select class="bg-white dark:bg-gray-700 rounded w-full"></select></td>
-                                <td class="whitespace-nowrap px-6 py-4 text-gray-600 dark:text-gray-300">${bus.current_driver_name || 'N/A'}</td>
+                                <td class="whitespace-nowrap px-6 py-4 text-gray-600 dark:text-gray-300">${bus.current_driver_name || t('common.na', 'N/A')}</td>
                                 <td class="actions-cell whitespace-nowrap px-6 py-4">
                                     <div class="flex flex-col items-center justify-center gap-2">
                                         <button class="save-edit-btn text-green-500 hover:text-green-400" title="حفظ"><span class="material-icons text-xl">done</span></button>
@@ -98,8 +101,8 @@
                         await populateBusLinesDropdown(busLineSelect, currentBusLineId);
                     } else {
                         // Render a normal, non-editable row
-                        const busLineName = bus.bus_line ? bus.bus_line.route_name : 'N/A';
-                        const driverName = bus.current_driver_name || 'N/A';
+                        const busLineName = bus.bus_line ? bus.bus_line.route_name : t('common.na', 'N/A');
+                        const driverName = bus.current_driver_name || t('common.na', 'N/A');
                         const normalRowHtml = `
                             <tr class="hover:bg-gray-50 dark:hover:bg-background-dark" data-bus-id="${bus.bus_id}">
                                 <td class="id-cell whitespace-nowrap px-6 py-4 font-medium text-gray-900 dark:text-white">${bus.bus_id}</td>
@@ -138,7 +141,7 @@
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
                 body: JSON.stringify({
                     license_plate: licensePlate,
-                    qr_code_value: '',
+                    qr_code_value: null,  // Use null instead of empty string for SQL Server
                     bus_line_id: busLineId ? parseInt(busLineId, 10) : null
                 })
             });
@@ -166,7 +169,7 @@
                 body: JSON.stringify({
                     bus_id: busId,
                     license_plate: licensePlate,
-                    qr_code_value: '',
+                    qr_code_value: null,  // Use null instead of empty string for SQL Server
                     bus_line_id: busLineId ? parseInt(busLineId, 10) : null
                 })
             });

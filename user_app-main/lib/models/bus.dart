@@ -1,6 +1,14 @@
 import 'package:latlong2/latlong.dart';
+import 'package:geolocator/geolocator.dart';
 
-enum BusStatus { IN_SERVICE, DELAYED, NOT_IN_SERVICE, UNKNOWN }
+enum BusStatus {
+  IN_SERVICE,
+  DELAYED,
+  NOT_IN_SERVICE,
+  AT_STOP,
+  STOPPED,
+  UNKNOWN,
+}
 
 class Bus {
   final String id;
@@ -123,6 +131,43 @@ class Bus {
       lastUpdate: lastUpdate,
       currentSpeed: currentSpeed,
       driverName: driverName,
+    );
+  }
+
+  /// حساب الحالة الديناميكية للباص بناءً على السرعة والمسافة من أقرب محطة
+  /// [nearestStopDistance] - المسافة بالمتر من أقرب محطة
+  /// يرجع الحالة الديناميكية:
+  /// - AT_STOP: إذا السرعة < 1 والمسافة < 10 متر
+  /// - STOPPED: إذا السرعة < 1 لكن بعيد عن المحطة
+  /// - IN_SERVICE: إذا متحرك وفعال
+  /// - NOT_IN_SERVICE: إذا غير فعال
+  BusStatus getDynamicStatus({double? nearestStopDistance}) {
+    // إذا الباص غير فعال
+    if (!isActive) {
+      return BusStatus.NOT_IN_SERVICE;
+    }
+
+    // إذا السرعة أقل من 1 كم/ساعة (واقف)
+    if (currentSpeed < 1.0) {
+      // إذا قريب من محطة (أقل من 10 متر)
+      if (nearestStopDistance != null && nearestStopDistance < 10.0) {
+        return BusStatus.AT_STOP;
+      }
+      // واقف لكن بعيد عن المحطة
+      return BusStatus.STOPPED;
+    }
+
+    // الباص متحرك وفي الخدمة
+    return BusStatus.IN_SERVICE;
+  }
+
+  /// حساب المسافة من موقع معين
+  double distanceFrom(LatLng otherPosition) {
+    return Geolocator.distanceBetween(
+      position.latitude,
+      position.longitude,
+      otherPosition.latitude,
+      otherPosition.longitude,
     );
   }
 }

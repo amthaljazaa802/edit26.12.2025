@@ -13,6 +13,7 @@ A Django REST API for managing and tracking buses, routes, stops, and real-time 
 - **WebSocket Support**: Real-time broadcasts of bus location updates.
 - **Authentication**: Token-based authentication for API access.
 - **CORS Support**: Enabled for frontend integration.
+- **Driver Device Binding**: Each driver logs in with a unique access code and a single trusted device.
 
 ## Installation
 
@@ -52,6 +53,7 @@ A Django REST API for managing and tracking buses, routes, stops, and real-time 
 
 #### Authentication
 - `POST /api/auth/token/` - Obtain auth token (requires username/password).
+- `POST /api/driver-auth/login/` - Driver login using access code + bus + device identifier. Returns a driver token used for location updates.
 
 #### Buses
 - `GET /api/buses/` - List all buses.
@@ -59,7 +61,7 @@ A Django REST API for managing and tracking buses, routes, stops, and real-time 
 - `GET /api/buses/{id}/` - Retrieve a bus.
 - `PUT /api/buses/{id}/` - Update a bus.
 - `DELETE /api/buses/{id}/` - Delete a bus.
-- `POST /api/buses/{id}/update-location/` - Update bus location (requires lat, lon, optional speed).
+- `POST /api/buses/{id}/update-location/` - Update bus location (requires lat, lon, optional speed). **Requires** `Authorization: Token <driver_token>` *and* `X-Device-ID` headers.
 - `GET /api/buses/{id}/eta/` - Get ETA to next and subsequent stops.
 
 #### Bus Lines (Routes)
@@ -101,10 +103,12 @@ A Django REST API for managing and tracking buses, routes, stops, and real-time 
 1. **Update Bus Location**:
    ```bash
    curl -X POST http://127.0.0.1:8000/api/buses/1/update-location/ \
-        -H "Authorization: Token YOUR_TOKEN" \
+      -H "Authorization: Token DRIVER_TOKEN" \
+      -H "X-Device-ID: DRIVER_DEVICE" \
         -H "Content-Type: application/json" \
         -d '{"latitude": 37.7749, "longitude": -122.4194, "speed": 50}'
    ```
+   Driver tokens are issued by calling `POST /api/driver-auth/login/` with `driver_code`, `bus_id`, and the unique device identifier collected by the driver app. Each driver can be paired with exactly one device; administrators can reset the binding from the Django admin (`Driver Access Keys`).
 
 2. **Get ETA for a Bus**:
    ```bash
@@ -136,6 +140,12 @@ A Django REST API for managing and tracking buses, routes, stops, and real-time 
    };
    ```
    This will receive live updates whenever a bus location is updated via the API.
+   #### Driver Access Keys
+
+   1. In Django admin, open **Driver Access Keys** and create (or edit) an entry for every active driver.
+   2. Assign a unique `access_code` (PIN) that drivers will type on the mobile app.
+   3. Provide the code to the driver once. The first successful login binds the code to that device; clearing the `device_identifier` field in admin will force re-enrollment on the next login.
+
 
 - **Django 5.2**: Web framework.
 - **Django REST Framework**: For API development.

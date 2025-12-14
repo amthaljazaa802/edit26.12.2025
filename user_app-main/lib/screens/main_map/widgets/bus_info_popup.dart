@@ -1,12 +1,63 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../../models/bus.dart';
+import '../../../models/bus_stop.dart';
 import '../../../services/tracking_service.dart';
 
 class BusInfoPopup extends StatelessWidget {
   final Bus bus;
   final TrackingService? trackingService;
+  final List<BusStop>? busStops;
 
-  const BusInfoPopup({Key? key, required this.bus, this.trackingService}) : super(key: key);
+  const BusInfoPopup({
+    Key? key,
+    required this.bus,
+    this.trackingService,
+    this.busStops,
+  }) : super(key: key);
+
+  /// حساب المسافة من أقرب محطة
+  double? _getNearestStopDistance() {
+    if (busStops == null || busStops!.isEmpty) return null;
+
+    double minDistance = double.infinity;
+    for (final stop in busStops!) {
+      final distance = Geolocator.distanceBetween(
+        bus.position.latitude,
+        bus.position.longitude,
+        stop.position.latitude,
+        stop.position.longitude,
+      );
+      if (distance < minDistance) {
+        minDistance = distance;
+      }
+    }
+    return minDistance;
+  }
+
+  /// الحصول على الحالة الديناميكية للباص
+  BusStatus _getDynamicStatus() {
+    final nearestDistance = _getNearestStopDistance();
+    return bus.getDynamicStatus(nearestStopDistance: nearestDistance);
+  }
+
+  /// الحصول على أيقونة مناسبة للحالة
+  IconData _getStatusIcon(BusStatus status) {
+    switch (status) {
+      case BusStatus.IN_SERVICE:
+        return Icons.check_circle;
+      case BusStatus.DELAYED:
+        return Icons.access_time;
+      case BusStatus.NOT_IN_SERVICE:
+        return Icons.cancel;
+      case BusStatus.AT_STOP:
+        return Icons.location_on;
+      case BusStatus.STOPPED:
+        return Icons.pause_circle;
+      case BusStatus.UNKNOWN:
+        return Icons.help;
+    }
+  }
 
   // دالة مساعدة لترجمة حالة الحافلة إلى نص عربي أنيق
   String _getBusStatusText(BusStatus status) {
@@ -17,7 +68,11 @@ class BusInfoPopup extends StatelessWidget {
         return 'متأخر';
       case BusStatus.NOT_IN_SERVICE:
         return 'خارج الخدمة';
-      default:
+      case BusStatus.AT_STOP:
+        return 'في الموقف';
+      case BusStatus.STOPPED:
+        return 'متوقف';
+      case BusStatus.UNKNOWN:
         return 'غير معروف';
     }
   }
@@ -31,7 +86,11 @@ class BusInfoPopup extends StatelessWidget {
         return Colors.orange;
       case BusStatus.NOT_IN_SERVICE:
         return Colors.red;
-      default:
+      case BusStatus.AT_STOP:
+        return Colors.blue;
+      case BusStatus.STOPPED:
+        return Colors.grey;
+      case BusStatus.UNKNOWN:
         return Colors.grey;
     }
   }
@@ -151,58 +210,59 @@ class BusInfoPopup extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 10),
-                // Status
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: _getBusStatusColor(
-                      bus.status,
-                    ).withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: _getBusStatusColor(
-                        bus.status,
-                      ).withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        bus.status == BusStatus.IN_SERVICE
-                            ? Icons.check_circle
-                            : bus.status == BusStatus.DELAYED
-                            ? Icons.access_time
-                            : Icons.cancel,
-                        color: _getBusStatusColor(bus.status),
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'حالة الحافلة',
-                              style: TextStyle(
-                                color: Colors.grey[600],
-                                fontSize: 10,
-                              ),
-                            ),
-                            Text(
-                              _getBusStatusText(bus.status),
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: _getBusStatusColor(bus.status),
-                              ),
-                            ),
-                          ],
+                // Status - يستخدم الحالة الديناميكية
+                Builder(
+                  builder: (context) {
+                    final dynamicStatus = _getDynamicStatus();
+                    return Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: _getBusStatusColor(
+                          dynamicStatus,
+                        ).withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: _getBusStatusColor(
+                            dynamicStatus,
+                          ).withValues(alpha: 0.3),
                         ),
                       ),
-                    ),
-                  ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _getStatusIcon(dynamicStatus),
+                            color: _getBusStatusColor(dynamicStatus),
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'حالة الحافلة',
+                                  style: TextStyle(
+                                    color: Colors.grey[600],
+                                    fontSize: 10,
+                                  ),
+                                ),
+                                Text(
+                                  _getBusStatusText(dynamicStatus),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: _getBusStatusColor(dynamicStatus),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ],
             ),

@@ -41,6 +41,12 @@ class MapView extends StatelessWidget {
                     ? state.line.stops.first.position
                     : const LatLng(33.5138, 36.2765),
                 initialZoom: 14.0,
+                initialRotation: 0.0, // قفل الشمال
+                interactionOptions: const InteractionOptions(
+                  flags:
+                      InteractiveFlag.all &
+                      ~InteractiveFlag.rotate, // منع الدوران
+                ),
               ),
               children: [
                 TileLayer(

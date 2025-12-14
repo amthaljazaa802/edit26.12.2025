@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
+// ignore: unnecessary_import
+import 'package:flutter_map_marker_popup/flutter_map_marker_popup.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import '../routes/routes_screen.dart';
 import '../complaints/complaints_screen.dart';
 import '../payment_screen.dart';
@@ -19,7 +22,7 @@ import 'widgets/search_overlay.dart';
 class MainMapScreen extends StatefulWidget {
   /// خط محدد للفلترة - إذا كان null يعرض كل الباصات والمحطات
   final String? filterByLineId;
-  
+
   const MainMapScreen({super.key, this.filterByLineId});
 
   @override
@@ -42,12 +45,19 @@ class _MainMapScreenState extends State<MainMapScreen> {
   // Cached marker lists to reduce per-build allocations
   List<Marker> _cachedStopMarkers = const [];
   List<Marker> _cachedBusMarkers = const [];
+  List<LatLng> _selectedLinePolyline = const [];
+  final Map<String, List<LatLng>> _lineRouteCache = {};
+  bool _isFetchingRoute = false;
   MapStatus _status = MapStatus.loading;
   String _errorMessage = '';
   StreamSubscription? _stopsSubscription;
   StreamSubscription? _busesSubscription;
+  StreamSubscription? _busLinesSubscription;
   StreamSubscription? _proximitySubscription;
   Timer? _updateTimer;
+  Timer? _loadingTimeoutTimer; // Fallback timer for loading state
+  Timer? _pulseTimer;
+  Timer? _pulseStopTimer;
   DateTime _lastUiUpdate = DateTime.fromMillisecondsSinceEpoch(0);
   MapFilter _filter = MapFilter.all;
   LatLng? _nearbyCenter;
@@ -56,20 +66,31 @@ class _MainMapScreenState extends State<MainMapScreen> {
   String? _estimatedTime;
   String? _nearestBusLineName;
   Bus? _selectedBus;
+  String? _pulsingBusId;
+  bool _pulseOn = false;
   BusStopInfo? _selectedBusStopInfo;
   bool _showUpcomingStops = false;
   LatLng? _userLocation;
   StreamSubscription<Position>? _userLocationSubscription;
   String? _selectedLineId; // For filtering by specific line
+  bool _awaitingLineFit = false;
+  bool _hasCenteredOnUser = false;
 
   @override
   void initState() {
     super.initState();
     _repository = Provider.of<TransportRepository>(context, listen: false);
-    
+
     // تطبيق فلتر الخط إذا تم تمريره
     _selectedLineId = widget.filterByLineId;
-    
+    if (_selectedLineId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _applyLineSelection(_selectedLineId, fitBounds: true);
+        }
+      });
+    }
+
     // استخدام البيانات الموجودة فوراً إذا كانت متاحة
     if (_repository.buses.isNotEmpty || _repository.busStops.isNotEmpty) {
       _buses = _repository.buses;
@@ -97,6 +118,7 @@ class _MainMapScreenState extends State<MainMapScreen> {
       },
       onError: (error) {
         if (mounted) {
+          _loadingTimeoutTimer?.cancel();
           setState(() {
             _errorMessage = 'فشل في جلب بيانات المواقف';
             _status = MapStatus.failure;
@@ -108,6 +130,7 @@ class _MainMapScreenState extends State<MainMapScreen> {
     _busesSubscription = _repository.busStream.listen(
       (buses) {
         if (mounted) {
+          _loadingTimeoutTimer?.cancel(); // Cancel timeout since we got data
           setState(() {
             _buses = buses;
             _status = MapStatus.success;
@@ -117,6 +140,7 @@ class _MainMapScreenState extends State<MainMapScreen> {
       },
       onError: (error) {
         if (mounted) {
+          _loadingTimeoutTimer?.cancel();
           setState(() {
             _errorMessage = 'فشل في جلب بيانات الحافلات';
             _status = MapStatus.failure;
@@ -124,6 +148,13 @@ class _MainMapScreenState extends State<MainMapScreen> {
         }
       },
     );
+
+    _busLinesSubscription = _repository.busLinesStream.listen((_) {
+      if (!mounted) return;
+      if (_selectedLineId != null) {
+        _refreshSelectedLinePolyline();
+      }
+    });
 
     // Listen for bus stop proximity notifications
     _proximitySubscription = _repository.busStopProximityStream.listen((event) {
@@ -142,6 +173,16 @@ class _MainMapScreenState extends State<MainMapScreen> {
 
     _repository.fetchInitialData();
 
+    // Fallback: If still loading after 30 seconds, show retry option
+    _loadingTimeoutTimer = Timer(const Duration(seconds: 30), () {
+      if (mounted && _status == MapStatus.loading) {
+        setState(() {
+          _status = MapStatus.failure;
+          _errorMessage = 'انتهت مهلة الاتصال. تحقق من اتصالك بالإنترنت.';
+        });
+      }
+    });
+
     _updateTimer = Timer.periodic(const Duration(milliseconds: 500), (timer) {
       final now = DateTime.now();
       // تحديث كل نصف ثانية للحصول على حركة سلسة
@@ -156,8 +197,12 @@ class _MainMapScreenState extends State<MainMapScreen> {
     _mapController.dispose();
     _stopsSubscription?.cancel();
     _busesSubscription?.cancel();
+    _busLinesSubscription?.cancel();
     _proximitySubscription?.cancel();
     _updateTimer?.cancel();
+    _loadingTimeoutTimer?.cancel();
+    _pulseTimer?.cancel();
+    _pulseStopTimer?.cancel();
     _userLocationSubscription?.cancel();
     super.dispose();
   }
@@ -180,6 +225,10 @@ class _MainMapScreenState extends State<MainMapScreen> {
         setState(() {
           _userLocation = LatLng(position.latitude, position.longitude);
         });
+        _centerMapOnUser();
+        if (_selectedLineId != null) {
+          _rebuildStopMarkers();
+        }
       }
 
       // Start listening to position changes
@@ -194,6 +243,10 @@ class _MainMapScreenState extends State<MainMapScreen> {
               setState(() {
                 _userLocation = LatLng(position.latitude, position.longitude);
               });
+              _centerMapOnUser();
+              if (_selectedLineId != null) {
+                _rebuildStopMarkers();
+              }
             }
           });
     } catch (e) {
@@ -201,131 +254,181 @@ class _MainMapScreenState extends State<MainMapScreen> {
     }
   }
 
+  void _centerMapOnUser({double zoom = 16.0}) {
+    if (_userLocation == null || _hasCenteredOnUser || _awaitingLineFit) return;
+    try {
+      _mapController.move(_userLocation!, zoom);
+      _hasCenteredOnUser = true;
+    } catch (e) {
+      debugPrint('Error centering on user: $e');
+    }
+  }
+
+  void _focusOnBus(String busId) {
+    final busIndex = _buses.indexWhere((b) => b.id == busId);
+    if (busIndex == -1) return;
+
+    final bus = _buses[busIndex];
+    _mapController.move(bus.position, 16.0);
+    _onBusMarkerTapped(bus);
+  }
+
+  void _triggerBusPulse(String busId) {
+    _pulseTimer?.cancel();
+    _pulseStopTimer?.cancel();
+
+    setState(() {
+      _pulsingBusId = busId;
+      _pulseOn = true;
+    });
+
+    _pulseTimer = Timer.periodic(const Duration(milliseconds: 450), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() => _pulseOn = !_pulseOn);
+    });
+
+    _pulseStopTimer = Timer(const Duration(seconds: 4), () {
+      if (!mounted) return;
+      _pulseTimer?.cancel();
+      _pulseTimer = null;
+      setState(() {
+        _pulsingBusId = null;
+        _pulseOn = false;
+      });
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Stack(
         children: [
-          FlutterMap(
-            mapController: _mapController,
-            options: MapOptions(
-              initialCenter: const LatLng(33.5138, 36.2765),
-              initialZoom: 14.0,
-              onTap: (tapPosition, point) {
-                debugPrint(
-                  '[MapTap] Map tapped at: ${point.latitude}, ${point.longitude}',
-                );
-
-                // Check if tap is near any bus
-                Bus? tappedBus;
-                for (final bus in _buses) {
-                  final distance = const Distance().distance(
-                    LatLng(bus.position.latitude, bus.position.longitude),
-                    point,
-                  );
+          PopupScope(
+            popupController: _popupLayerController,
+            child: FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: _userLocation ?? const LatLng(33.5138, 36.2765),
+                initialZoom: _userLocation != null ? 16.0 : 14.0,
+                initialRotation: 0.0, // قفل الشمال - الخريطة تبدأ باتجاه الشمال
+                interactionOptions: const InteractionOptions(
+                  flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+                ),
+                onTap: (tapPosition, point) {
                   debugPrint(
-                    '[MapTap] Distance to bus ${bus.id}: ${distance.toStringAsFixed(2)}m',
+                    '[MapTap] Map tapped at: ${point.latitude}, ${point.longitude}',
                   );
-                  // If tap is within 50 meters of bus position, consider it a tap on that bus
-                  if (distance < 50) {
-                    tappedBus = bus;
-                    break;
-                  }
-                }
 
-                if (tappedBus != null) {
-                  // Bus was tapped
-                  debugPrint('[MapTap] Bus ${tappedBus.id} detected!');
-                  _onBusMarkerTapped(tappedBus);
-                } else {
-                  // Empty map area tapped
-                  _popupLayerController.hideAllPopups();
-                  // Clear any selection state
-                  if (_nearestBus != null ||
-                      _estimatedTime != null ||
-                      _nearestBusLineName != null ||
-                      _selectedBus != null) {
-                    setState(() {
-                      _nearestBus = null;
-                      _estimatedTime = null;
-                      _nearestBusLineName = null;
-                      _selectedBus = null;
-                      _selectedBusStopInfo = null;
-                      _showUpcomingStops = false;
-                    });
+                  // Check if tap is near any bus
+                  Bus? tappedBus;
+                  for (final bus in _buses) {
+                    final distance = const Distance().distance(
+                      LatLng(bus.position.latitude, bus.position.longitude),
+                      point,
+                    );
+                    debugPrint(
+                      '[MapTap] Distance to bus ${bus.id}: ${distance.toStringAsFixed(2)}m',
+                    );
+                    if (distance < 50) {
+                      tappedBus = bus;
+                      break;
+                    }
                   }
-                }
-              },
-            ),
-            children: [
-              TileLayer(
-                urlTemplate:
-                    'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-                subdomains: ['a', 'b', 'c', 'd'],
-                userAgentPackageName: 'com.example.bus_tracking_app',
+
+                  if (tappedBus != null) {
+                    debugPrint('[MapTap] Bus ${tappedBus.id} detected!');
+                    _onBusMarkerTapped(tappedBus);
+                  } else {
+                    _popupLayerController.hideAllPopups();
+                    if (_nearestBus != null ||
+                        _estimatedTime != null ||
+                        _nearestBusLineName != null ||
+                        _selectedBus != null) {
+                      setState(() {
+                        _nearestBus = null;
+                        _estimatedTime = null;
+                        _nearestBusLineName = null;
+                        _selectedBus = null;
+                        _selectedBusStopInfo = null;
+                        _showUpcomingStops = false;
+                      });
+                    }
+                  }
+                },
               ),
-              // طبقة الحافلات بدون تجميع للسماح بالنقر
-              MarkerLayer(markers: _cachedBusMarkers),
-              // User location marker
-              if (_userLocation != null)
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      width: 60.0,
-                      height: 60.0,
-                      point: _userLocation!,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          // Outer pulsing circle
-                          Container(
-                            width: 60,
-                            height: 60,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: const Color(
-                                0xFF2C3E50,
-                              ).withValues(alpha: 0.1),
-                            ),
-                          ),
-                          // Middle circle
-                          Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.white,
-                              border: Border.all(
-                                color: const Color(0xFF2C3E50),
-                                width: 3,
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+                  subdomains: const ['a', 'b', 'c', 'd'],
+                  userAgentPackageName: 'com.example.bus_tracking_app',
+                ),
+                if (_selectedLinePolyline.isNotEmpty)
+                  PolylineLayer(
+                    polylines: [
+                      Polyline(
+                        points: _selectedLinePolyline,
+                        color: const Color(0xFF1ABC9C).withValues(alpha: 0.18),
+                        strokeWidth: 6,
+                      ),
+                    ],
+                  ),
+                MarkerLayer(markers: _cachedBusMarkers),
+                if (_userLocation != null)
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        width: 60.0,
+                        height: 60.0,
+                        point: _userLocation!,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Container(
+                              width: 60,
+                              height: 60,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: const Color(
+                                  0xFF2C3E50,
+                                ).withValues(alpha: 0.1),
                               ),
                             ),
-                          ),
-                          // Inner dot
-                          Container(
-                            width: 16,
-                            height: 16,
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(0xFF2C3E50),
+                            Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white,
+                                border: Border.all(
+                                  color: const Color(0xFF2C3E50),
+                                  width: 3,
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
+                            Container(
+                              width: 16,
+                              height: 16,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Color(0xFF2C3E50),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              // الكود الجديد الصحيح
-              RepaintBoundary(
-                child: PopupMarkerLayer(
+                    ],
+                  ),
+                PopupMarkerLayer(
                   options: PopupMarkerLayerOptions(
-                    popupController: _popupLayerController,
-                    // أظهر النوافذ المنبثقة لمواقف الحافلات فقط
                     markers: _cachedStopMarkers,
-                    // --- بداية الإصلاح ---
+                    popupController: _popupLayerController,
                     popupDisplayOptions: PopupDisplayOptions(
+                      snap: PopupSnap.markerTop,
                       builder: (BuildContext context, Marker marker) {
-                        // كل منطق بناء النافذة المنبثقة يأتي هنا
                         if (marker.key is ValueKey<String>) {
                           final keyString =
                               (marker.key as ValueKey<String>).value;
@@ -340,11 +443,12 @@ class _MainMapScreenState extends State<MainMapScreen> {
                               allBusLines: _repository.busLines,
                               popupController: _popupLayerController,
                               onFilterByLine: (lineId) {
-                                setState(() {
-                                  _selectedLineId = lineId;
-                                });
-                                _rebuildStopMarkers();
-                                _rebuildBusMarkers();
+                                _applyLineSelection(lineId);
+                              },
+                              onBusSelected: (busId) {
+                                _popupLayerController.hideAllPopups();
+                                _triggerBusPulse(busId);
+                                _focusOnBus(busId);
                               },
                             );
                           }
@@ -352,58 +456,64 @@ class _MainMapScreenState extends State<MainMapScreen> {
                         return const SizedBox.shrink();
                       },
                     ),
-                    // --- نهاية الإصلاح ---
                   ),
                 ),
-              ),
-            ],
-          ),
-          if (_status == MapStatus.loading)
-            Container(
-              color: const Color.fromARGB(204, 255, 255, 255),
-              child: const Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 12),
-                    Text('جارٍ التحديث…'),
-                  ],
-                ),
-              ),
+              ],
             ),
+          ),
           if (_status == MapStatus.failure)
-            Container(
-              color: const Color.fromARGB(204, 255, 255, 255),
-              child: Center(
+            Positioned(
+              top: 80,
+              left: 16,
+              right: 16,
+              child: Material(
+                color: Colors.amber[50],
+                elevation: 4,
+                borderRadius: BorderRadius.circular(12),
                 child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
                     children: [
                       const Icon(
-                        Icons.error_outline,
-                        color: Colors.red,
-                        size: 50,
+                        Icons.warning_amber_rounded,
+                        color: Colors.orange,
+                        size: 20,
                       ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'حدث خطأ',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _errorMessage.isNotEmpty
+                              ? _errorMessage
+                              : 'فشل التحديث. التقط اتصالاً أفضل أو اضغط تحديث.',
+                          style: const TextStyle(
+                            color: Color(0xFF2C3E50),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(_errorMessage, textAlign: TextAlign.center),
-                      const SizedBox(height: 20),
-                      ElevatedButton.icon(
-                        icon: const Icon(Icons.refresh),
+                      TextButton(
                         onPressed: () {
                           setState(() => _status = MapStatus.loading);
                           _repository.fetchInitialData();
+                          _loadingTimeoutTimer?.cancel();
+                          _loadingTimeoutTimer = Timer(
+                            const Duration(seconds: 30),
+                            () {
+                              if (mounted && _status == MapStatus.loading) {
+                                setState(() {
+                                  _status = MapStatus.failure;
+                                  _errorMessage =
+                                      'انتهت مهلة الاتصال. تحقق من اتصالك بالإنترنت.';
+                                });
+                              }
+                            },
+                          );
                         },
-                        label: const Text('حاول مرة أخرى'),
+                        child: const Text('تحديث'),
                       ),
                     ],
                   ),
@@ -425,11 +535,21 @@ class _MainMapScreenState extends State<MainMapScreen> {
 
   List<Marker> _buildStopMarkers() {
     final stops = _applyStopFilter(_busStops);
+    final highlightedStopId = _selectedLineId != null
+        ? _findNearestStopId(stops)
+        : null;
     return stops.map((stop) {
+      final isHighlighted = stop.id == highlightedStopId;
+      final gradientColors = isHighlighted
+          ? const [Color(0xFF1ABC9C), Color(0xFF16A085)]
+          : const [Color(0xFF2C3E50), Color(0xFF34495E)];
+      final accentColor = isHighlighted
+          ? const Color(0xFF1ABC9C)
+          : const Color(0xFF2C3E50);
       return Marker(
         key: ValueKey('stop_${stop.id}'),
-        width: 80.0,
-        height: 65.0,
+        width: 52.0,
+        height: 64.0,
         point: stop.position,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -439,11 +559,12 @@ class _MainMapScreenState extends State<MainMapScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: accentColor.withValues(alpha: 0.2)),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.15),
-                    blurRadius: 4,
+                    color: accentColor.withValues(alpha: 0.25),
+                    blurRadius: 6,
                     offset: const Offset(0, 2),
                   ),
                 ],
@@ -460,13 +581,91 @@ class _MainMapScreenState extends State<MainMapScreen> {
                 textAlign: TextAlign.center,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 8),
             // Stop icon
-            Image.asset(
-              'lib/assets/images/thumbnail.png',
-              width: 40,
-              height: 40,
+            Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.topCenter,
+              children: [
+                if (isHighlighted)
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          accentColor.withValues(alpha: 0.35),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                Column(
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(colors: gradientColors),
+                        border: Border.all(color: Colors.white, width: 2),
+                        boxShadow: [
+                          BoxShadow(
+                            color: accentColor.withValues(alpha: 0.4),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.location_on_rounded,
+                        color: Colors.white,
+                        size: 16,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      width: 5,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: accentColor,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
+            if (isHighlighted)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.teal.withValues(alpha: 0.3),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: const Text(
+                    'أقرب موقف إليك',
+                    style: TextStyle(
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF2C3E50),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       );
@@ -478,11 +677,14 @@ class _MainMapScreenState extends State<MainMapScreen> {
     return buses.map((bus) {
       final isSelected = _selectedBus?.id == bus.id;
       final lineName = _getLineNameById(bus.lineId) ?? 'غير معروف';
+      final accentColor = _getBusColor(bus.status);
+      final gradient = _getBusGradient(bus.status);
+      final isPulsing = _pulsingBusId == bus.id;
 
       return Marker(
         key: ValueKey('bus_${bus.id}'),
-        width: 90.0,
-        height: 75.0,
+        width: 56.0,
+        height: 72.0,
         point: bus.position,
         child: Material(
           color: Colors.transparent,
@@ -494,29 +696,31 @@ class _MainMapScreenState extends State<MainMapScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Line name label
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
+                    horizontal: 10,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: _getBusColor(bus.status),
-                    borderRadius: BorderRadius.circular(8),
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: accentColor.withValues(alpha: 0.2),
+                    ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.2),
-                        blurRadius: 4,
-                        offset: const Offset(0, 2),
+                        color: accentColor.withValues(alpha: 0.25),
+                        blurRadius: 6,
+                        offset: const Offset(0, 3),
                       ),
                     ],
                   ),
                   child: Text(
                     lineName,
                     style: const TextStyle(
-                      fontSize: 9,
+                      fontSize: 10,
                       fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      color: Color(0xFF2C3E50),
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -524,25 +728,78 @@ class _MainMapScreenState extends State<MainMapScreen> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                // Bus icon
-                Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isSelected
-                        ? Colors.blue.withValues(alpha: 0.3)
-                        : Colors.transparent,
-                    border: isSelected
-                        ? Border.all(color: Colors.white, width: 3)
-                        : null,
-                  ),
-                  child: Icon(
-                    Icons.directions_bus_rounded,
-                    color: _getBusColor(bus.status),
-                    size: isSelected ? 40 : 35,
-                    shadows: const [
-                      Shadow(color: Colors.black54, blurRadius: 2.0),
-                    ],
-                  ),
+                Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    // Pulse halo
+                    AnimatedOpacity(
+                      opacity: isPulsing && _pulseOn ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 280),
+                      child: Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: accentColor.withValues(alpha: 0.22),
+                          boxShadow: [
+                            BoxShadow(
+                              color: accentColor.withValues(alpha: 0.35),
+                              blurRadius: 16,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    // Keep a subtle glow without changing size
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            accentColor.withValues(
+                              alpha: isSelected ? 0.25 : 0.15,
+                            ),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: gradient,
+                        border: Border.all(color: Colors.white, width: 2),
+                        boxShadow: [
+                          BoxShadow(
+                            color: accentColor.withValues(alpha: 0.35),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.directions_bus_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    Positioned(
+                      bottom: -8,
+                      child: Container(
+                        width: 6,
+                        height: 16,
+                        decoration: BoxDecoration(
+                          color: accentColor,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -852,6 +1109,47 @@ class _MainMapScreenState extends State<MainMapScreen> {
     }
   }
 
+  Widget _buildEtaPill(int minutes) {
+    final bool arrived = minutes == 0;
+    final bool stopped = minutes < 0;
+    final Color bg = arrived
+        ? Colors.green.withValues(alpha: 0.1)
+        : stopped
+        ? Colors.orange.withValues(alpha: 0.1)
+        : const Color(0xFF2C3E50).withValues(alpha: 0.1);
+    final Color fg = arrived
+        ? Colors.green
+        : stopped
+        ? Colors.orange
+        : const Color(0xFF2C3E50);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            arrived ? 'وصل' : (stopped ? 'متوقف' : '$minutes'),
+            style: TextStyle(
+              fontSize: stopped ? 13 : 16,
+              fontWeight: FontWeight.bold,
+              color: fg,
+            ),
+          ),
+          if (minutes > 0)
+            Text(
+              'دقيقة',
+              style: TextStyle(fontSize: 9, color: Colors.grey[600]),
+            ),
+        ],
+      ),
+    );
+  }
+
   void _rebuildStopMarkers() {
     _cachedStopMarkers = _buildStopMarkers();
   }
@@ -877,7 +1175,11 @@ class _MainMapScreenState extends State<MainMapScreen> {
           nearest.position.longitude,
         );
         final lineName = _getLineNameById(nearest.lineId) ?? 'خط غير معروف';
-        final newEta = _estimateArrivalTime(distance);
+        // استخدام السرعة الفعلية للباص من GPS
+        final newEta = _estimateArrivalTime(
+          distance,
+          busSpeed: nearest.currentSpeed,
+        );
         final shouldUpdate =
             _nearestBus?.id != nearest.id ||
             _estimatedTime != newEta ||
@@ -910,6 +1212,25 @@ class _MainMapScreenState extends State<MainMapScreen> {
     return nearestBus;
   }
 
+  String? _findNearestStopId(List<BusStop> stops) {
+    if (_userLocation == null || stops.isEmpty) return null;
+    double smallestDistance = double.infinity;
+    String? closestStopId;
+    for (final stop in stops) {
+      final distance = Geolocator.distanceBetween(
+        _userLocation!.latitude,
+        _userLocation!.longitude,
+        stop.position.latitude,
+        stop.position.longitude,
+      );
+      if (distance < smallestDistance) {
+        smallestDistance = distance;
+        closestStopId = stop.id;
+      }
+    }
+    return closestStopId;
+  }
+
   // Fast approximate squared distance in degrees (good for nearest comparisons)
   double _distance2(LatLng a, LatLng b) {
     final dx = a.latitude - b.latitude;
@@ -917,13 +1238,37 @@ class _MainMapScreenState extends State<MainMapScreen> {
     return dx * dx + dy * dy;
   }
 
-  String _estimateArrivalTime(double distanceInMeters) {
-    const averageBusSpeedKmh = 25.0;
-    final speedMps = averageBusSpeedKmh * 1000 / 3600;
+  /// حساب الوقت المتوقع للوصول باستخدام السرعة الفعلية للباص فقط
+  /// [distanceInMeters] - المسافة بالمتر
+  /// [busSpeed] - سرعة الباص الحالية بالكم/ساعة (من GPS)
+  String _estimateArrivalTime(double distanceInMeters, {double busSpeed = 0}) {
+    // إذا الباص قريب جداً
     if (distanceInMeters < 50) return 'قريب جدًا';
+
+    // إذا السرعة أقل من 1 كم/ساعة - الباص متوقف
+    if (busSpeed < 1.0) {
+      return 'الباص متوقف';
+    }
+
+    // تحويل السرعة من كم/ساعة إلى متر/ثانية
+    final speedMps = busSpeed * 1000 / 3600;
+
+    // حساب الوقت
     final timeInSeconds = distanceInMeters / speedMps;
     final timeInMinutes = (timeInSeconds / 60).ceil();
-    return ' ~ $timeInMinutes دقائق';
+
+    // تنسيق النتيجة
+    if (timeInMinutes < 1) {
+      return 'أقل من دقيقة';
+    } else if (timeInMinutes == 1) {
+      return 'دقيقة واحدة';
+    } else if (timeInMinutes == 2) {
+      return 'دقيقتان';
+    } else if (timeInMinutes <= 10) {
+      return '$timeInMinutes دقائق';
+    } else {
+      return '~ $timeInMinutes دقيقة';
+    }
   }
 
   // --- Filters ---
@@ -1045,6 +1390,35 @@ class _MainMapScreenState extends State<MainMapScreen> {
     }
   }
 
+  Gradient _getBusGradient(BusStatus status) {
+    switch (status) {
+      case BusStatus.IN_SERVICE:
+        return const LinearGradient(
+          colors: [Color(0xFF4FC3F7), Color(0xFF1E88E5)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+      case BusStatus.DELAYED:
+        return const LinearGradient(
+          colors: [Color(0xFFFFB74D), Color(0xFFF57C00)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+      case BusStatus.NOT_IN_SERVICE:
+        return const LinearGradient(
+          colors: [Color(0xFFEF9A9A), Color(0xFFE53935)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+      default:
+        return const LinearGradient(
+          colors: [Color(0xFFB0BEC5), Color(0xFF78909C)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+    }
+  }
+
   Widget _buildVerticalButton({
     required IconData icon,
     required String label,
@@ -1094,7 +1468,7 @@ class _MainMapScreenState extends State<MainMapScreen> {
       right: 15.0,
       child: GestureDetector(
         onTap: () async {
-          await Navigator.push(
+          final result = await Navigator.push(
             context,
             MaterialPageRoute(
               builder: (_) => SearchOverlay(
@@ -1111,6 +1485,13 @@ class _MainMapScreenState extends State<MainMapScreen> {
               ),
             ),
           );
+          if (!mounted) return;
+          if (result is SearchResult) {
+            setState(() => _filter = MapFilter.all);
+            _rebuildStopMarkers();
+            _rebuildBusMarkers();
+            // لا نعيد توجيه الخريطة تلقائياً بعد اختيار نتيجة من البحث
+          }
         },
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
@@ -1148,7 +1529,7 @@ class _MainMapScreenState extends State<MainMapScreen> {
     final lineName = line?.name ?? 'خط غير معروف';
     final stopsCount = line?.stopsCount ?? 0;
     final busesCount = _buses.where((b) => b.lineId == _selectedLineId).length;
-    
+
     return Positioned(
       top: 70,
       left: 16,
@@ -1179,11 +1560,7 @@ class _MainMapScreenState extends State<MainMapScreen> {
                 color: Colors.white.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(
-                Icons.route,
-                color: Colors.white,
-                size: 20,
-              ),
+              child: const Icon(Icons.route, color: Colors.white, size: 20),
             ),
             const SizedBox(width: 12),
             // معلومات الخط
@@ -1243,19 +1620,13 @@ class _MainMapScreenState extends State<MainMapScreen> {
                 borderRadius: BorderRadius.circular(10),
                 onTap: () {
                   setState(() {
-                    _selectedLineId = null;
                     _filter = MapFilter.all;
                   });
-                  _rebuildStopMarkers();
-                  _rebuildBusMarkers();
+                  _applyLineSelection(null);
                 },
                 child: Container(
                   padding: const EdgeInsets.all(8),
-                  child: const Icon(
-                    Icons.close,
-                    color: Colors.white,
-                    size: 20,
-                  ),
+                  child: const Icon(Icons.close, color: Colors.white, size: 20),
                 ),
               ),
             ),
@@ -1317,6 +1688,184 @@ class _MainMapScreenState extends State<MainMapScreen> {
         ],
       ),
     );
+  }
+
+  void _applyLineSelection(String? lineId, {bool fitBounds = true}) {
+    // Clear selection immediately when lineId is null
+    if (lineId == null) {
+      setState(() {
+        _selectedLineId = null;
+        _selectedLinePolyline = const [];
+        _awaitingLineFit = false;
+      });
+      _rebuildStopMarkers();
+      _rebuildBusMarkers();
+      return;
+    }
+
+    final newPolyline = _buildSelectedLinePolyline(lineIdOverride: lineId);
+    final hasRoute = newPolyline.length >= 2;
+    setState(() {
+      _selectedLineId = lineId;
+      _selectedLinePolyline = newPolyline;
+      _awaitingLineFit = fitBounds && !hasRoute;
+    });
+    _rebuildStopMarkers();
+    _rebuildBusMarkers();
+    if (newPolyline.length >= 2) {
+      _loadHighResolutionRoute(lineId, newPolyline);
+    }
+    if (fitBounds && hasRoute) {
+      _fitMapToSelectedLine();
+      _awaitingLineFit = false;
+    }
+  }
+
+  void _refreshSelectedLinePolyline() {
+    if (_selectedLineId == null) return;
+    final newPolyline = _buildSelectedLinePolyline();
+    final hasRoute = newPolyline.length >= 2;
+    setState(() {
+      _selectedLinePolyline = newPolyline;
+    });
+    if (_selectedLineId != null && newPolyline.length >= 2) {
+      _loadHighResolutionRoute(_selectedLineId!, newPolyline);
+    }
+    if (hasRoute && _awaitingLineFit) {
+      _awaitingLineFit = false;
+      _fitMapToSelectedLine();
+    }
+  }
+
+  List<LatLng> _buildSelectedLinePolyline({String? lineIdOverride}) {
+    final targetLineId = lineIdOverride ?? _selectedLineId;
+    if (targetLineId == null) return const [];
+
+    final line = _repository.busLines
+        .where((l) => l.id == targetLineId)
+        .firstOrNull;
+    if (line == null) return const [];
+
+    final List<LatLng> points = [];
+    if (line.orderedStops.isNotEmpty) {
+      for (final stop in line.orderedStops) {
+        if (stop.latitude.isFinite && stop.longitude.isFinite) {
+          points.add(LatLng(stop.latitude, stop.longitude));
+        }
+      }
+    }
+
+    // Prefer explicit path if provided by backend (higher fidelity than straight segments)
+    if (line.path.isNotEmpty) {
+      points
+        ..clear()
+        ..addAll(
+          line.path.where((p) => p.latitude.isFinite && p.longitude.isFinite),
+        );
+    } else {
+      for (final stop in line.stops) {
+        if (stop.position.latitude.isFinite &&
+            stop.position.longitude.isFinite) {
+          points.add(stop.position);
+        }
+      }
+    }
+
+    return points.length >= 2 ? points : const [];
+  }
+
+  void _fitMapToSelectedLine() {
+    if (_selectedLinePolyline.length < 2) return;
+    try {
+      final latitudes = _selectedLinePolyline
+          .map((point) => point.latitude)
+          .toList();
+      final longitudes = _selectedLinePolyline
+          .map((point) => point.longitude)
+          .toList();
+
+      final minLat = latitudes.reduce((a, b) => a < b ? a : b);
+      final maxLat = latitudes.reduce((a, b) => a > b ? a : b);
+      final minLng = longitudes.reduce((a, b) => a < b ? a : b);
+      final maxLng = longitudes.reduce((a, b) => a > b ? a : b);
+
+      final bounds = LatLngBounds(
+        LatLng(minLat, minLng),
+        LatLng(maxLat, maxLng),
+      );
+
+      _mapController.fitCamera(
+        CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.all(60)),
+      );
+    } catch (e) {
+      debugPrint('Error fitting line bounds: $e');
+    }
+  }
+
+  Future<void> _loadHighResolutionRoute(
+    String lineId,
+    List<LatLng> baseStops,
+  ) async {
+    if (_lineRouteCache.containsKey(lineId)) {
+      if (!mounted) return;
+      setState(() {
+        _selectedLinePolyline = _lineRouteCache[lineId]!;
+      });
+      return;
+    }
+
+    if (_isFetchingRoute) return;
+    _isFetchingRoute = true;
+
+    try {
+      if (baseStops.length < 2) return;
+
+      // Build OSRM request with ordered stop coordinates (lng,lat)
+      final coords = baseStops
+          .map((p) => '${p.longitude},${p.latitude}')
+          .join(';');
+
+      final uri = Uri.parse(
+        'https://router.project-osrm.org/route/v1/driving/$coords'
+        '?overview=full&geometries=geojson',
+      );
+
+      final response = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body) as Map<String, dynamic>;
+        final routes = decoded['routes'] as List?;
+        if (routes != null && routes.isNotEmpty) {
+          final geometry = routes.first['geometry'] as Map<String, dynamic>?;
+          final coordsList = geometry?['coordinates'] as List?;
+          if (coordsList != null && coordsList.isNotEmpty) {
+            final snapped = coordsList
+                .whereType<List>()
+                .where((pair) => pair.length >= 2)
+                .map(
+                  (pair) => LatLng(
+                    (pair[1] as num).toDouble(),
+                    (pair[0] as num).toDouble(),
+                  ),
+                )
+                .toList();
+
+            if (snapped.length >= 2) {
+              _lineRouteCache[lineId] = snapped;
+              if (!mounted || _selectedLineId != lineId) return;
+              setState(() {
+                _selectedLinePolyline = snapped;
+              });
+              return;
+            }
+          }
+        }
+      }
+      debugPrint('[RouteSnap] Falling back to base stops for line $lineId');
+    } catch (e) {
+      debugPrint('[RouteSnap] Error fetching route for $lineId: $e');
+    } finally {
+      _isFetchingRoute = false;
+    }
   }
 
   void _resetMapView() {
@@ -1477,59 +2026,60 @@ class _MainMapScreenState extends State<MainMapScreen> {
             final stop = entry.value;
             return Padding(
               padding: EdgeInsets.only(top: index > 0 ? 10 : 0),
-              child: Row(
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: index == 0
-                          ? Colors.green.withValues(alpha: 0.2)
-                          : Colors.grey.withValues(alpha: 0.2),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: index == 0 ? Colors.green : Colors.grey,
-                        width: 2,
-                      ),
-                    ),
-                    child: Center(
-                      child: Text(
-                        '${index + 1}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: index == 0 ? Colors.green : Colors.grey[700],
-                        ),
-                      ),
-                    ),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF5F7FA),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: const Color(0xFF2C3E50).withValues(alpha: 0.1),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          stop.stop.name,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF2C3E50),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (stop.estimatedTimeMinutes > 0)
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2C3E50).withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(
+                        Icons.place,
+                        color: Color(0xFF2C3E50),
+                        size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            '${stop.estimatedTimeMinutes} دقيقة',
+                            stop.stop.name,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF2C3E50),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'الموقف ${index + 1}',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 11,
                               color: Colors.grey[600],
                             ),
                           ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    _buildEtaPill(stop.estimatedTimeMinutes),
+                  ],
+                ),
               ),
             );
           }).toList(),

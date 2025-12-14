@@ -11,7 +11,8 @@ from .models import (
     BusLocationLog,
     Alert,
     BusLineStop,
-    Driver
+    Driver,
+    Complaint
 )
 
 # This serializer must be defined BEFORE BusSerializer uses it.
@@ -60,6 +61,12 @@ class BusSerializer(serializers.ModelSerializer):
     # Include current driver information (read-only)
     # Since the relationship is reversed (Driver has assigned_bus), we need to get the driver differently
     current_driver_name = serializers.SerializerMethodField()
+    
+    def validate_qr_code_value(self, value):
+        """Convert empty string to None to avoid unique constraint violation in SQL Server"""
+        if value == '':
+            return None
+        return value
     
     # Dynamic fields based on real driver app activity
     is_active = serializers.SerializerMethodField()
@@ -183,10 +190,19 @@ class DriverSerializer(serializers.ModelSerializer):
     is_active = serializers.SerializerMethodField()
     last_activity = serializers.SerializerMethodField()
     
+    # Access code from DriverAccessKey
+    access_code = serializers.SerializerMethodField()
+    
     class Meta:
         model = Driver
         fields = ['driver_id', 'driver_name', 'phone_number', 'license_number', 
-                  'assigned_bus', 'assigned_bus_details', 'assigned_bus_id', 'is_active', 'last_activity']
+              'assigned_bus', 'assigned_bus_details', 'assigned_bus_id', 'is_active', 'last_activity', 'access_code']
+    
+    def get_access_code(self, obj):
+        """Get the access code from related DriverAccessKey"""
+        if hasattr(obj, 'access_key') and obj.access_key:
+            return obj.access_key.access_code
+        return None
     
     def get_is_active(self, obj):
         """
@@ -223,3 +239,38 @@ class DriverSerializer(serializers.ModelSerializer):
         if last_log:
             return last_log.timestamp.isoformat()
         return None
+
+
+class ComplaintSerializer(serializers.ModelSerializer):
+    """
+    Serializer for user complaints
+    سيريلايزر الشكاوي
+    """
+    complaint_type_display = serializers.CharField(source='get_complaint_type_display', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    
+    class Meta:
+        model = Complaint
+        fields = [
+            'complaint_id',
+            'complaint_type',
+            'complaint_type_display',
+            'details',
+            'bus_info',
+            'contact_info',
+            'status',
+            'status_display',
+            'admin_notes',
+            'created_at',
+            'updated_at'
+        ]
+        read_only_fields = ['complaint_id', 'status', 'admin_notes', 'created_at', 'updated_at']
+
+
+class ComplaintCreateSerializer(serializers.ModelSerializer):
+    """
+    Serializer for creating complaints (simpler, for user submission)
+    """
+    class Meta:
+        model = Complaint
+        fields = ['complaint_type', 'details', 'bus_info', 'contact_info']

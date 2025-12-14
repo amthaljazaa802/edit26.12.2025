@@ -9,6 +9,7 @@ Production-ready configuration for Bus Tracking System with:
 
 from pathlib import Path
 import os
+import sys
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -150,13 +151,15 @@ ASGI_APPLICATION = 'BusTrackingSystem.asgi.application'
 # DATABASE CONFIGURATION - SQL Server
 # =====================================================================
 
-DB_ENGINE = os.getenv('DB_ENGINE', 'sqlite')  # Default to SQLite for dev
+DB_ENGINE = os.getenv('DB_ENGINE', 'mssql')  # Default to SQL Server unless overridden
+IS_TESTING = 'test' in sys.argv
+EFFECTIVE_DB_ENGINE = 'sqlite' if IS_TESTING else DB_ENGINE
 DB_NAME = os.getenv('DB_NAME', 'BusTrackingDB')
 DB_HOST = os.getenv('DB_HOST', r'localhost\SQLEXPRESS')
 DB_USER = os.getenv('DB_USER', '')
 DB_PASSWORD = os.getenv('DB_PASSWORD', '')
 
-if DB_ENGINE == 'mssql':
+if EFFECTIVE_DB_ENGINE == 'mssql':
     # SQL Server Configuration
     DATABASES = {
         'default': {
@@ -247,8 +250,8 @@ REST_FRAMEWORK = {
         'rest_framework.throttling.UserRateThrottle'
     ],
     'DEFAULT_THROTTLE_RATES': {
-        'anon': '100/hour',
-        'user': '1000/hour'
+        'anon': '1000/minute',
+        'user': '5000/minute'
     }
 }
 

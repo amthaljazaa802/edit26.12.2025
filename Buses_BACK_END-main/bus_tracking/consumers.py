@@ -124,6 +124,21 @@ class BusLocationConsumer(AsyncWebsocketConsumer):
         except Exception as e:
             logger.error(f"Error sending location update: {str(e)}")
 
+    async def bus_inactive(self, event):
+        """
+        Handle bus_inactive event - sent when driver app stops.
+        يتم استدعاؤها عندما يتوقف تطبيق السائق عن إرسال التحديثات.
+        """
+        try:
+            logger.info(f"[Consumer] Sending bus_inactive to client: {event.get('data', {})}")
+            await self.send(text_data=json.dumps({
+                'type': 'bus_inactive',
+                'data': event.get('data', {})
+            }))
+            logger.info(f"[Consumer] Successfully sent bus_inactive to client")
+        except Exception as e:
+            logger.error(f"Error sending bus_inactive: {str(e)}")
+
     # =====================================================================
     # Helper Methods
     # =====================================================================

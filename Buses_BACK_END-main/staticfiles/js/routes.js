@@ -96,8 +96,8 @@
 
     // Render editable stops with separate add section
     function renderEditableStops(routeId, stops) {
-        const currentStopIds = (stops || []).map(s => s.stop_id || s.id);
-        const availableStops = allStops.filter(stop => !currentStopIds.includes(stop.stop_id));
+        const currentStopIds = (stops || []).map(s => String(s.stop_id || s.id));
+        const availableStops = allStops.filter(stop => !currentStopIds.includes(String(stop.stop_id)));
         
         let html = `<div class="edit-stops-section">`;
         
@@ -538,7 +538,9 @@
     // Save route stops with order - uses the new update-stops endpoint
     async function saveRouteStops(routeId, stops) {
         try {
-            const stopsData = stops.map(stop => ({ stop_id: stop.stop_id }));
+            const stopsData = stops.map(stop => ({ stop_id: String(stop.stop_id) }));
+            
+            console.log('Saving stops for route:', routeId, 'stops:', stopsData);
             
             const response = await fetch(`/api/bus-lines/${routeId}/update-stops/`, {
                 method: 'POST',
@@ -548,6 +550,10 @@
                 },
                 body: JSON.stringify({ stops: stopsData })
             });
+            
+            console.log('Response status:', response.status);
+            const responseData = await response.json();
+            console.log('Response data:', responseData);
             
             if (!response.ok) {
                 throw new Error('Failed to save stops');
@@ -623,11 +629,18 @@
         if (action === 'add-stop') {
             const item = target.closest('[data-action="add-stop"]');
             const routeId = item.dataset.routeId;
-            const stopId = parseInt(item.dataset.stopId);
+            const stopId = item.dataset.stopId; // Keep as string to match API format
             const stopName = item.dataset.stopName;
             
             if (!routeStops[routeId]) {
                 routeStops[routeId] = [];
+            }
+            
+            // Check if stop already exists (compare as strings)
+            const stopExists = routeStops[routeId].some(s => String(s.stop_id) === String(stopId));
+            if (stopExists) {
+                console.log('Stop already exists in route');
+                return;
             }
             
             routeStops[routeId].push({
@@ -657,9 +670,9 @@
         if (action === 'remove-stop') {
             const btn = target.closest('[data-action="remove-stop"]');
             const routeId = btn.dataset.routeId;
-            const stopId = parseInt(btn.dataset.stopId);
+            const stopId = btn.dataset.stopId; // Keep as string
             
-            routeStops[routeId] = (routeStops[routeId] || []).filter(s => s.stop_id !== stopId);
+            routeStops[routeId] = (routeStops[routeId] || []).filter(s => String(s.stop_id) !== String(stopId));
             
             // Re-render expanded content
             const expandedRow = document.getElementById(`expanded-${routeId}`);

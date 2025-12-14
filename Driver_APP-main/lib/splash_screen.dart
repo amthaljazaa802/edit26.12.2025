@@ -23,6 +23,7 @@ class _SplashScreenState extends State<SplashScreen> {
     // نبدأ عمليات التهيئة الطويلة بعد عرض الواجهة
     _initializeAppAndNavigate();
   }
+
   String? _errorMessage;
   bool _isRetrying = false;
 
@@ -86,16 +87,26 @@ class _SplashScreenState extends State<SplashScreen> {
       final prefs = await SharedPreferences.getInstance();
       debugPrint('Splash: SharedPreferences.getInstance done');
       final String? busId = prefs.getString('active_bus_id');
+      final String? busLabel = prefs.getString('active_bus_display');
       final String? lineId = prefs.getString('active_line_id');
+      final String? driverToken = prefs.getString('driver_token');
 
       // التأكد من أن الواجهة ما زالت موجودة قبل الانتقال
       if (!mounted) return;
 
       // 5. الانتقال إلى الشاشة المناسبة
-      if (busId != null && lineId != null) {
+      if (busId != null &&
+          lineId != null &&
+          driverToken != null &&
+          driverToken.isNotEmpty) {
         // إذا كان التتبع فعالاً، اذهب مباشرة إلى شاشة التتبع
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => MapScreen(busId: busId, lineId: lineId)),
+          MaterialPageRoute(
+              builder: (context) => MapScreen(
+                    busId: busId,
+                    lineId: lineId,
+                    busDisplayLabel: busLabel,
+                  )),
         );
       } else {
         // وإلا، اذهب إلى شاشة تسجيل الدخول

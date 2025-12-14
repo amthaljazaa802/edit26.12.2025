@@ -1,5 +1,8 @@
 // Map-based Stops Management System
 document.addEventListener('DOMContentLoaded', function () {
+    // Translation helper
+    const t = (key, fallback) => window.localizationManager ? window.localizationManager.translate(key) : fallback;
+
     // DOM Elements
     const stopsTableBody = document.querySelector('#stops-table-body');
     const addStopBtn = document.getElementById('add-stop-toggle-btn');
@@ -50,7 +53,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // Helper: Show Success Modal
-    function showSuccessModal(message, title = 'تم الحفظ بنجاح') {
+    function showSuccessModal(message, title = null) {
+        if (!title) {
+            title = t('common.savedSuccessfully', 'Saved successfully');
+        }
         const modal = document.getElementById('success-modal');
         const modalTitle = document.getElementById('success-modal-title');
         const modalMessage = document.getElementById('success-modal-message');
@@ -383,7 +389,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (stops && stops.length > 0) {
                 stops.forEach(stop => {
                     // Handle routes - can be multiple routes per stop
-                    let routeDisplay = 'N/A';
+                    let routeDisplay = t('common.na', 'N/A');
                     if (stop.routes && stop.routes.length > 0) {
                         routeDisplay = stop.routes.map(r => r.route_name).join(', ');
                     }
@@ -398,10 +404,10 @@ document.addEventListener('DOMContentLoaded', function () {
                             <td class="px-6 py-4 text-gray-600 dark:text-gray-300 font-mono text-sm">${lat.toFixed(4)}, ${lng.toFixed(4)}</td>
                             <td class="px-6 py-4">
                                 <div class="flex flex-col items-center justify-center gap-2">
-                                    <button class="edit-btn text-primary hover:text-primary/80 transition-smooth" data-stop-id="${stop.stop_id}" title="تعديل">
+                                    <button class="edit-btn text-primary hover:text-primary/80 transition-smooth" data-stop-id="${stop.stop_id}" title="${t('common.edit', 'Edit')}">
                                         <span class="material-icons text-xl">edit_location</span>
                                     </button>
-                                    <button class="delete-btn text-red-500 hover:text-red-400 transition-smooth" data-stop-id="${stop.stop_id}" title="حذف">
+                                    <button class="delete-btn text-red-500 hover:text-red-400 transition-smooth" data-stop-id="${stop.stop_id}" title="${t('common.delete', 'Delete')}">
                                         <span class="material-icons text-xl">delete</span>
                                     </button>
                                 </div>
@@ -414,7 +420,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 // Attach event listeners
                 attachRowEventListeners();
             } else {
-                stopsTableBody.innerHTML = '<tr><td colspan="4" class="text-center py-8 text-gray-500">لا توجد محطات حالياً</td></tr>';
+                stopsTableBody.innerHTML = `<tr><td colspan="4" class="text-center py-8 text-gray-500">${t('stops.noStops', 'No stops currently')}</td></tr>`;
             }
         } catch (error) {
             console.error('Error fetching stops:', error);
@@ -453,7 +459,8 @@ document.addEventListener('DOMContentLoaded', function () {
         stopRouteSelect.value = '';
         
         mapModal.classList.remove('hidden');
-        document.getElementById('map-modal-title').textContent = 'اختر موقع المحطة الجديدة';
+        const newStopTitle = window.localizationManager ? window.localizationManager.translate('stops.map.newStopTitle') : 'اختر موقع المحطة الجديدة';
+        document.getElementById('map-modal-title').textContent = newStopTitle;
         
         // Make sure form popup and location info are hidden initially
         hideFormPopup();
@@ -479,7 +486,7 @@ document.addEventListener('DOMContentLoaded', function () {
             selectedLng = stop.location ? parseFloat(stop.location.longitude) : parseFloat(stop.longitude || 0);
 
             mapModal.classList.remove('hidden');
-            document.getElementById('map-modal-title').textContent = 'تعديل موقع المحطة';
+            document.getElementById('map-modal-title').textContent = t('stops.map.editTitle', 'Edit stop location');
             initMap(selectedLat, selectedLng);
 
             // Add marker at current location
@@ -537,12 +544,12 @@ document.addEventListener('DOMContentLoaded', function () {
         const routeId = stopRouteSelect.value;
 
         if (!stopName) {
-            alert('الرجاء إدخال اسم المحطة');
+            alert(t('stops.messages.enterName', 'Please enter the stop name'));
             return;
         }
 
         if (!selectedLat || !selectedLng) {
-            alert('الرجاء اختيار موقع على الخريطة');
+            alert(t('stops.messages.selectLocation', 'Please select a location on the map'));
             return;
         }
 
@@ -585,12 +592,12 @@ document.addEventListener('DOMContentLoaded', function () {
             hideFormPopup();
             fetchStops();
             showSuccessModal(
-                currentMode === 'add' ? 'تمت إضافة المحطة بنجاح' : 'تم تحديث المحطة بنجاح',
-                currentMode === 'add' ? 'تمت الإضافة!' : 'تم التحديث!'
+                currentMode === 'add' ? t('stops.messages.addSuccess', 'Stop added successfully') : t('stops.messages.updateSuccess', 'Stop updated successfully'),
+                currentMode === 'add' ? t('stops.messages.addedTitle', 'Added!') : t('stops.messages.updatedTitle', 'Updated!')
             );
         } catch (error) {
             console.error('Error saving stop:', error);
-            alert('خطأ في حفظ المحطة: ' + error.message);
+            alert(t('stops.messages.saveError', 'Error saving stop') + ': ' + error.message);
         }
     });
 
@@ -610,10 +617,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
             deleteModal.classList.add('hidden');
             fetchStops();
-            showSuccessModal('تم حذف المحطة بنجاح', 'تم الحذف!');
+            showSuccessModal(t('stops.messages.deleteSuccess', 'Stop deleted successfully'), t('stops.messages.deletedTitle', 'Deleted!'));
         } catch (error) {
             console.error('Error deleting stop:', error);
-            alert('خطأ في حذف المحطة');
+            alert(t('stops.messages.deleteError', 'Error deleting stop'));
         }
     });
 

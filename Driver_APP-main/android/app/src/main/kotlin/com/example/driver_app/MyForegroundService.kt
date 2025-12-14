@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
@@ -15,6 +17,7 @@ import com.google.android.gms.location.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -25,6 +28,9 @@ class MyForegroundService : Service() {
     private var locationCallback: LocationCallback? = null
     private var isTrackingStarted = false  // Flag to prevent multiple registrations
     private var wakeLock: PowerManager.WakeLock? = null
+    private val prefs by lazy { getSharedPreferences("driver_app_foreground", Context.MODE_PRIVATE) }
+    private val pendingQueue = mutableListOf<PendingLocationPayload>()
+    @Volatile private var isFlushingQueue = false
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
@@ -39,6 +45,7 @@ class MyForegroundService : Service() {
         super.onCreate()
         fusedClient = LocationServices.getFusedLocationProviderClient(this)
         createNotificationChannel()
+        loadPendingQueue()
         
         // Acquire WakeLock to prevent CPU sleep
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -52,24 +59,40 @@ class MyForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val apiBase = intent?.getStringExtra("api_base_url")
-        val authToken = intent?.getStringExtra("auth_token")
+        val driverToken = intent?.getStringExtra("driver_token")
         val busId = intent?.getIntExtra("bus_id", -1) ?: -1
+        val deviceId = intent?.getStringExtra("device_id")
+        val isStopRequest = intent?.getBooleanExtra("stop_service", false) == true
 
-        android.util.Log.d("MyForegroundService", "onStartCommand: apiBase=$apiBase, busId=$busId, hasToken=${authToken != null}, isTrackingStarted=$isTrackingStarted")
+        android.util.Log.d(
+            "MyForegroundService",
+            "onStartCommand: apiBase=$apiBase, busId=$busId, hasToken=${driverToken != null}, deviceIdPresent=${!deviceId.isNullOrBlank()}, isTrackingStarted=$isTrackingStarted, isStopRequest=$isStopRequest"
+        )
 
-        val notification = buildNotification("Tracking", "Bus #$busId tracking active")
-        startForeground(NOTIF_ID, notification)
-
-        // Check if this is a stop request (indicated by null extras or explicit flag)
-        if (intent?.getBooleanExtra("stop_service", false) == true) {
-            android.util.Log.d("MyForegroundService", "Stop request received, stopping service")
+        if (isStopRequest) {
+            android.util.Log.d("MyForegroundService", "Stop request received before restarting service")
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(Service.STOP_FOREGROUND_REMOVE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("MyForegroundService", "Failed to remove notification on stop: ${e.message}", e)
+            }
             stopSelf()
             return START_NOT_STICKY
         }
 
+        val notification = buildNotification("Tracking", "Bus #$busId tracking active")
+        startForeground(NOTIF_ID, notification)
+
+        flushQueuedLocations()
+
         // Only start location updates if not already started
         if (!isTrackingStarted) {
-            startLocationUpdates(apiBase, authToken, busId)
+            startLocationUpdates(apiBase, driverToken, deviceId, busId)
             isTrackingStarted = true
         } else {
             android.util.Log.d("MyForegroundService", "Location tracking already started, ignoring duplicate call")
@@ -78,7 +101,7 @@ class MyForegroundService : Service() {
         return START_STICKY
     }
 
-    private fun startLocationUpdates(apiBase: String?, authToken: String?, busId: Int) {
+    private fun startLocationUpdates(apiBase: String?, driverToken: String?, deviceId: String?, busId: Int) {
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1_000L)
             .setMinUpdateIntervalMillis(1_000L)  // تحديث كل ثانية للحصول على تتبع فوري
             .setMaxUpdateDelayMillis(500L)       // إرسال التحديثات بسرعة (نصف ثانية)
@@ -98,9 +121,10 @@ class MyForegroundService : Service() {
                 json.put("speed", location.speed)
                 json.put("timestamp", System.currentTimeMillis())
                 val url = if (apiBase != null && busId != -1) "$apiBase/buses/$busId/update-location/" else null
-                if (url != null && authToken != null) {
+                if (url != null && driverToken != null && !deviceId.isNullOrBlank()) {
                     android.util.Log.d("MyForegroundService", "Posting to: $url")
-                    postLocation(url, authToken, json.toString())
+                    flushQueuedLocations()
+                    postLocation(url, driverToken, deviceId, json.toString())
                 } else {
                     android.util.Log.w("MyForegroundService", "Missing URL or token, cannot post")
                 }
@@ -114,18 +138,14 @@ class MyForegroundService : Service() {
         }
     }
 
-    private fun postLocation(url: String, token: String, jsonBody: String) {
-        val body = jsonBody.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
-        val request = Request.Builder()
-            .url(url)
-            .post(body)
-            .addHeader("Authorization", "Token $token")
-            .addHeader("ngrok-skip-browser-warning", "true")
-            .build()
+    private fun postLocation(url: String, token: String, deviceId: String, jsonBody: String) {
+        val request = createRequest(url, token, deviceId, jsonBody)
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 android.util.Log.e("MyForegroundService", "POST failed: ${e.message}", e)
-                // TODO: queue/retry logic here
+                enqueuePendingLocation(
+                    PendingLocationPayload(url = url, token = token, deviceId = deviceId, body = jsonBody)
+                )
             }
 
             override fun onResponse(call: Call, response: Response) {
@@ -134,12 +154,148 @@ class MyForegroundService : Service() {
                 android.util.Log.d("MyForegroundService", "POST response: status=$statusCode, body=$bodySnippet")
                 if (!response.isSuccessful) {
                     android.util.Log.w("MyForegroundService", "POST unsuccessful: $statusCode")
-                    // TODO: queue for retry
+                    enqueuePendingLocation(
+                        PendingLocationPayload(url = url, token = token, deviceId = deviceId, body = jsonBody)
+                    )
                 }
                 response.close()
+                flushQueuedLocations()
             }
         })
     }
+
+    private fun enqueuePendingLocation(payload: PendingLocationPayload) {
+        synchronized(pendingQueue) {
+            pendingQueue.add(payload)
+            persistPendingQueueLocked()
+            android.util.Log.d("MyForegroundService", "Queued pending update. total=${pendingQueue.size}")
+        }
+    }
+
+    private fun persistPendingQueueLocked() {
+        val array = JSONArray()
+        for (payload in pendingQueue) {
+            val obj = JSONObject()
+            obj.put("url", payload.url)
+            obj.put("token", payload.token)
+            obj.put("deviceId", payload.deviceId)
+            obj.put("body", payload.body)
+            array.put(obj)
+        }
+        prefs.edit().putString("pending_updates", array.toString()).apply()
+    }
+
+    private fun loadPendingQueue() {
+        val stored = prefs.getString("pending_updates", null) ?: return
+        try {
+            val array = JSONArray(stored)
+            synchronized(pendingQueue) {
+                pendingQueue.clear()
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    pendingQueue.add(
+                        PendingLocationPayload(
+                            url = obj.getString("url"),
+                            token = obj.getString("token"),
+                            deviceId = obj.getString("deviceId"),
+                            body = obj.getString("body")
+                        )
+                    )
+                }
+            }
+            android.util.Log.d("MyForegroundService", "Loaded ${pendingQueue.size} pending updates from disk")
+        } catch (e: Exception) {
+            android.util.Log.e("MyForegroundService", "Failed to parse pending queue: ${e.message}")
+            prefs.edit().remove("pending_updates").apply()
+        }
+    }
+
+    private fun flushQueuedLocations() {
+        synchronized(pendingQueue) {
+            if (pendingQueue.isEmpty()) {
+                return
+            }
+        }
+        if (isFlushingQueue) {
+            return
+        }
+        if (!isNetworkAvailable()) {
+            android.util.Log.d("MyForegroundService", "Network unavailable, pending queue will wait")
+            return
+        }
+        isFlushingQueue = true
+        sendNextQueuedLocation()
+    }
+
+    private fun sendNextQueuedLocation() {
+        val payload = synchronized(pendingQueue) {
+            pendingQueue.firstOrNull()
+        }
+        if (payload == null) {
+            isFlushingQueue = false
+            android.util.Log.d("MyForegroundService", "Pending queue drained")
+            return
+        }
+
+        val request = createRequest(payload.url, payload.token, payload.deviceId, payload.body)
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                android.util.Log.e("MyForegroundService", "Queued POST failed: ${e.message}", e)
+                isFlushingQueue = false
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val statusCode = response.code
+                val bodySnippet = response.body?.string()?.take(200) ?: ""
+                android.util.Log.d(
+                    "MyForegroundService",
+                    "Queued POST response: status=$statusCode, body=$bodySnippet"
+                )
+                val successful = response.isSuccessful
+                response.close()
+                if (successful) {
+                    synchronized(pendingQueue) {
+                        if (pendingQueue.isNotEmpty()) {
+                            pendingQueue.removeAt(0)
+                            persistPendingQueueLocked()
+                        }
+                    }
+                    sendNextQueuedLocation()
+                } else {
+                    android.util.Log.w("MyForegroundService", "Queued POST unsuccessful: $statusCode")
+                    isFlushingQueue = false
+                }
+            }
+        })
+    }
+
+    private fun createRequest(url: String, token: String, deviceId: String, jsonBody: String): Request {
+        val body = jsonBody.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
+        return Request.Builder()
+            .url(url)
+            .post(body)
+            .addHeader("Authorization", "Token $token")
+            .addHeader("X-Device-Id", deviceId)
+            .addHeader("ngrok-skip-browser-warning", "true")
+            .build()
+    }
+
+    private fun isNetworkAvailable(): Boolean {
+        val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = connectivityManager.activeNetwork ?: return false
+        val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    private data class PendingLocationPayload(
+        val url: String,
+        val token: String,
+        val deviceId: String,
+        val body: String
+    )
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -19,6 +19,9 @@ def manage_stops_view(request):
 def manage_drivers_view(request):
     return render(request, 'manage_drivers.html', {'user': request.user})
 
+def manage_complaints_view(request):
+    return render(request, 'manage_complaints.html', {'user': request.user})
+
 # -- التابع الجديد لصفحة تفاصيل المسار --
 def route_detail_view(request, pk):
     # نمرر الـ pk (الرقم التعريفي للمسار) إلى القالب
