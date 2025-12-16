@@ -117,12 +117,12 @@ flutter_launcher_icons:
   # الإعدادات العامة (مطلوبة لـ iOS و Android)
   android: "launcher_icon"
   ios: true
-  image_path: "lib/assets/app_icons/mainlogo.png"
+  image_path: "lib/assets/app_icons/mainlogomasar.png"
 
   # الإعدادات التكيفية (Adaptive) لنظام Android
   # الخلفية: أبيض ناصع كما طلبت
   adaptive_icon_background: "#FFFFFF"
   # الطبقة الأمامية: الشعار (PNG)
-  adaptive_icon_foreground: "lib/assets/app_icons/mainlogo.png"
+  adaptive_icon_foreground: "lib/assets/app_icons/mainlogomasar.png"
 
   min_sdk_android: 21

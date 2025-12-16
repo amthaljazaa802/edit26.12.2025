@@ -949,6 +949,66 @@ class DriverViewSet(viewsets.ModelViewSet):
             'driver_id': driver.driver_id,
         }, status=status.HTTP_200_OK)
 
+    @action(detail=True, methods=['post'], url_path='regenerate-access-code')
+    def regenerate_access_code(self, request, pk=None):
+        """
+        إعادة توليد الرمز الرباعي للسائق.
+        يُلغي الرمز القديم ويُنشئ رمزاً جديداً.
+        يُعيد تعيين ربط الجهاز لإجبار السائق على تسجيل الدخول مجدداً.
+        
+        POST /api/drivers/{id}/regenerate-access-code/
+        
+        Response:
+        {
+            "success": true,
+            "driver_id": 1,
+            "driver_name": "أحمد محمد",
+            "new_access_code": "4829",
+            "old_code_invalidated": true,
+            "device_reset": true,
+            "regenerated_at": "2025-12-17T10:30:00Z"
+        }
+        """
+        driver = self.get_object()
+        
+        # تحقق من وجود مفتاح الوصول
+        if not hasattr(driver, 'access_key'):
+            # إنشاء مفتاح جديد إذا لم يكن موجوداً
+            access_key = DriverAccessKey.issue_for_driver(driver)
+            return Response({
+                'success': True,
+                'driver_id': driver.driver_id,
+                'driver_name': driver.driver_name,
+                'new_access_code': access_key.access_code,
+                'old_code_invalidated': False,
+                'device_reset': False,
+                'regenerated_at': access_key.created_at.isoformat(),
+                'message': 'تم إنشاء رمز جديد للسائق'
+            }, status=status.HTTP_200_OK)
+        
+        # إعادة توليد الرمز
+        access_key = driver.access_key
+        old_code = access_key.access_code
+        
+        try:
+            new_code = access_key.regenerate_code()
+        except ValueError as e:
+            return Response({
+                'success': False,
+                'error': str(e)
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+        return Response({
+            'success': True,
+            'driver_id': driver.driver_id,
+            'driver_name': driver.driver_name,
+            'new_access_code': new_code,
+            'old_code_invalidated': True,
+            'device_reset': True,
+            'regenerated_at': access_key.rotated_at.isoformat(),
+            'message': f'تم تغيير الرمز بنجاح. الرمز القديم ({old_code}) لم يعد صالحاً.'
+        }, status=status.HTTP_200_OK)
+
     
 
 # --- NEW VIEW FOR DELETING A BUS LINE STOP ---

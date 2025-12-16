@@ -79,30 +79,98 @@ class BusAdmin(admin.ModelAdmin):
 
 @admin.register(Driver)
 class DriverAdmin(admin.ModelAdmin):
-    list_display = ('driver_name', 'phone_number', 'license_number', 'assigned_bus', 'is_active', 'get_access_code')
+    list_display = ('driver_name', 'phone_number', 'license_number', 'assigned_bus', 'is_active', 'get_access_code', 'get_last_code_change')
     list_filter = ('is_active',)
     search_fields = ('driver_name', 'phone_number', 'license_number')
     list_editable = ('is_active',)
     inlines = [DriverAccessKeyInline]
+    actions = ['regenerate_driver_codes']
     
     def get_access_code(self, obj):
         if hasattr(obj, 'access_key'):
             return obj.access_key.access_code
         return '—'
     get_access_code.short_description = 'الرمز الرباعي'
+    
+    def get_last_code_change(self, obj):
+        if hasattr(obj, 'access_key') and obj.access_key.rotated_at:
+            return obj.access_key.rotated_at.strftime('%Y-%m-%d %H:%M')
+        return '—'
+    get_last_code_change.short_description = 'آخر تغيير للرمز'
+
+    @admin.action(description='🔄 إعادة توليد الرمز الرباعي للسائقين المحددين')
+    def regenerate_driver_codes(self, request, queryset):
+        """إعادة توليد الرموز الرباعية للسائقين المحددين"""
+        from .models import DriverAccessKey
+        
+        success_count = 0
+        errors = []
+        
+        for driver in queryset:
+            if not hasattr(driver, 'access_key'):
+                # إنشاء مفتاح جديد إذا لم يكن موجوداً
+                try:
+                    access_key = DriverAccessKey.issue_for_driver(driver)
+                    success_count += 1
+                    self.message_user(
+                        request,
+                        f'✅ {driver.driver_name}: تم إنشاء رمز جديد {access_key.access_code}',
+                        level='SUCCESS'
+                    )
+                except Exception as e:
+                    errors.append(f'{driver.driver_name}: {str(e)}')
+            else:
+                try:
+                    old_code = driver.access_key.access_code
+                    new_code = driver.access_key.regenerate_code()
+                    success_count += 1
+                    self.message_user(
+                        request,
+                        f'✅ {driver.driver_name}: تم تغيير الرمز من {old_code} إلى {new_code}',
+                        level='SUCCESS'
+                    )
+                except ValueError as e:
+                    errors.append(f'{driver.driver_name}: {str(e)}')
+        
+        if errors:
+            for error in errors:
+                self.message_user(request, f'❌ {error}', level='ERROR')
 
 
 @admin.register(DriverAccessKey)
 class DriverAccessKeyAdmin(admin.ModelAdmin):
-    list_display = ('driver', 'access_code', 'expires_at', 'device_identifier', 'is_active', 'last_login_at')
+    list_display = ('driver', 'access_code', 'expires_at', 'device_identifier', 'is_active', 'last_login_at', 'rotated_at')
     search_fields = ('driver__driver_name', 'access_code', 'device_identifier')
     list_filter = ('is_active',)
-    actions = ['reset_device_binding']
+    actions = ['reset_device_binding', 'regenerate_access_codes']
 
     @admin.action(description='إعادة تعيين الجهاز الموثوق')
     def reset_device_binding(self, request, queryset):
         updated = queryset.update(device_identifier=None)
         self.message_user(request, f'تمت إعادة تعيين الجهاز لـ {updated} من السائقين.')
+
+    @admin.action(description='🔄 إعادة توليد الرمز الرباعي')
+    def regenerate_access_codes(self, request, queryset):
+        """إعادة توليد الرموز الرباعية للسائقين المحددين"""
+        success_count = 0
+        errors = []
+        
+        for access_key in queryset:
+            try:
+                old_code = access_key.access_code
+                new_code = access_key.regenerate_code()
+                success_count += 1
+                self.message_user(
+                    request, 
+                    f'✅ {access_key.driver.driver_name}: تم تغيير الرمز من {old_code} إلى {new_code}',
+                    level='SUCCESS'
+                )
+            except ValueError as e:
+                errors.append(f'{access_key.driver.driver_name}: {str(e)}')
+        
+        if errors:
+            for error in errors:
+                self.message_user(request, f'❌ {error}', level='ERROR')
 
 @admin.register(Location)
 class LocationAdmin(admin.ModelAdmin):

@@ -95,7 +95,7 @@ function initDashboard() {
     }
 
     // جلب وعرض مقاييس لوحة التحكم الرئيسية
-    async function fetchDashboardMetrics() {
+    window.fetchDashboardMetrics = async function() {
         if (!metricsContent) return;
         try {
             const [busesRes, routesRes, stopsRes, alertsRes] = await Promise.all([
@@ -179,7 +179,7 @@ function initDashboard() {
     }
 
     // جلب وعرض حالة الحافلات الحالية - بيانات حقيقية
-    async function fetchBusStatus() {
+    window.fetchBusStatus = async function() {
         if (!busStatusTableBody) return;
         try {
             const response = await fetch('/api/buses/');
@@ -321,28 +321,28 @@ function initDashboard() {
     // تحديث البيانات كل 10 ثواني
     function setupAutoRefresh() {
         setInterval(() => {
-            fetchBusStatus();
+            window.fetchBusStatus();
             fetchActiveAlerts();
             updateLastUpdateTime();
         }, 10000);
         
         // Update metrics less frequently (every 30 seconds)
         setInterval(() => {
-            fetchDashboardMetrics();
+            window.fetchDashboardMetrics();
         }, 30000);
     }
 
     // استدعاء جميع الدوال عند تحميل الصفحة
-    fetchDashboardMetrics();
-    fetchBusStatus();
+    window.fetchDashboardMetrics();
+    window.fetchBusStatus();
     fetchActiveAlerts();
     setupAutoRefresh();
     updateLastUpdateTime();
     
     // Listen for language changes and refresh content
     window.addEventListener('languageChanged', function() {
-        fetchDashboardMetrics();
-        fetchBusStatus();
+        window.fetchDashboardMetrics();
+        window.fetchBusStatus();
         fetchActiveAlerts();
         
         // Initialize map with retry mechanism
@@ -477,8 +477,9 @@ function initLiveTrackingMap() {
             console.log('🎉 === MAP INITIALIZATION COMPLETE ===');
         }, 1000);
 
-        // Load buses
+        // Load buses and stops
         window.fetchBusLocations();
+        window.fetchBusStops(); // Load bus stops once (they're static)
         setupWebSocket();
         // تحديث كل 3 ثوانٍ للكشف الفوري عن توقف تطبيق السائق
         setInterval(window.fetchBusLocations, 3000);
@@ -536,6 +537,152 @@ window.fetchBusLocations = async function() {
         console.log(`📊 Active buses on map: ${activeBusCount}`);
     } catch (error) {
         console.error('❌ Error fetching bus locations:', error);
+    }
+}
+
+// Store for bus stop markers
+window.stopMarkers = {};
+
+// Fetch and display bus stops on map
+window.fetchBusStops = async function() {
+    try {
+        console.log('📍 Fetching bus stops...');
+        const response = await fetch('/api/bus-stops/');
+        const stops = await response.json();
+        
+        const stopsArray = Array.isArray(stops) ? stops : (stops.results || []);
+        console.log(`🚏 Processing ${stopsArray.length} stops`);
+        
+        stopsArray.forEach(stop => {
+            window.updateStopMarker(stop);
+        });
+        
+        console.log(`📍 Total stops on map: ${Object.keys(window.stopMarkers).length}`);
+    } catch (error) {
+        console.error('❌ Error fetching bus stops:', error);
+    }
+}
+
+// Update or create bus stop marker on map
+window.updateStopMarker = function(stop) {
+    if (!window.liveMap) {
+        console.log('⚠️ Map not ready yet');
+        return;
+    }
+
+    // Handle nested location object from API
+    let lat, lng;
+    if (stop.location && stop.location.latitude) {
+        lat = parseFloat(stop.location.latitude);
+        lng = parseFloat(stop.location.longitude);
+    } else {
+        lat = parseFloat(stop.latitude);
+        lng = parseFloat(stop.longitude);
+    }
+    
+    if (!lat || !lng || isNaN(lat) || isNaN(lng)) {
+        console.log('⚠️ Invalid coordinates for stop:', stop.stop_name || stop.name);
+        return;
+    }
+
+    const stopId = stop.stop_id || stop.id;
+    const stopName = stop.stop_name || stop.name || 'موقف';
+    
+    console.log(`📍 Adding stop: ${stopName} at [${lat}, ${lng}]`);
+    
+    // Create custom icon for bus stop - matching user app style
+    const stopIcon = L.divIcon({
+        className: 'stop-marker-custom',
+        html: `
+            <div style="
+                position: relative;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+            ">
+                <div style="
+                    background: linear-gradient(135deg, #2C3E50 0%, #34495E 100%);
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 8px;
+                    border: 2px solid white;
+                    box-shadow: 0 3px 8px rgba(0,0,0,0.3);
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    font-size: 16px;
+                ">
+                    🚌
+                </div>
+                <div style="
+                    width: 4px;
+                    height: 8px;
+                    background: #2C3E50;
+                    border-radius: 2px;
+                    margin-top: 2px;
+                "></div>
+            </div>
+        `,
+        iconSize: [32, 44],
+        iconAnchor: [16, 44],
+        popupAnchor: [0, -40]
+    });
+
+    // Create popup content for stop
+    const popupContent = `
+        <div style="
+            font-family: 'Cairo', 'Segoe UI', sans-serif;
+            direction: rtl;
+            min-width: 180px;
+        ">
+            <div style="
+                background: linear-gradient(135deg, #2C3E50 0%, #1a252f 100%);
+                padding: 10px 12px;
+                border-radius: 8px 8px 0 0;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+            ">
+                <div style="
+                    width: 30px;
+                    height: 30px;
+                    background: rgba(255,255,255,0.2);
+                    border-radius: 8px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    font-size: 16px;
+                ">🚏</div>
+                <span style="color: white; font-weight: bold; font-size: 14px;">موقف</span>
+            </div>
+            <div style="padding: 12px; background: white;">
+                <div style="margin-bottom: 8px;">
+                    <span style="color: #6b7280; font-size: 11px;">اسم الموقف</span>
+                    <p style="color: #2C3E50; font-weight: bold; font-size: 14px; margin: 2px 0 0 0;">${stopName}</p>
+                </div>
+                ${stop.lines_passing ? `
+                <div>
+                    <span style="color: #6b7280; font-size: 11px;">الخطوط المارة</span>
+                    <p style="color: #2C3E50; font-size: 12px; margin: 2px 0 0 0;">${stop.lines_passing.length} خط</p>
+                </div>
+                ` : ''}
+            </div>
+        </div>
+    `;
+
+    if (window.stopMarkers[stopId]) {
+        // Update existing marker position
+        window.stopMarkers[stopId].setLatLng([lat, lng]);
+        window.stopMarkers[stopId].setPopupContent(popupContent);
+    } else {
+        // Create new marker
+        window.stopMarkers[stopId] = L.marker([lat, lng], { icon: stopIcon })
+            .addTo(window.liveMap)
+            .bindPopup(popupContent, {
+                className: 'stop-popup-custom',
+                closeButton: true,
+                minWidth: 180
+            });
     }
 }
 
@@ -867,8 +1014,8 @@ function setupWebSocket() {
                 
                 // Update metrics and tables periodically (throttled)
                 if (!window.lastWSUpdate || Date.now() - window.lastWSUpdate > 5000) {
-                    fetchDashboardMetrics();
-                    fetchBusStatus();
+                    if (typeof window.fetchDashboardMetrics === 'function') window.fetchDashboardMetrics();
+                    if (typeof window.fetchBusStatus === 'function') window.fetchBusStatus();
                     window.lastWSUpdate = Date.now();
                 }
             } catch (error) {

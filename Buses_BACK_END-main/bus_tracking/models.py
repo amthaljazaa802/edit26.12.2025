@@ -176,6 +176,39 @@ class DriverAccessKey(models.Model):
             pass
         self.save(update_fields=fields)
 
+    def regenerate_code(self) -> str:
+        """
+        إعادة توليد رمز الدخول الرباعي للسائق.
+        يُلغي الرمز القديم ويُنشئ رمزاً جديداً فريداً.
+        يُسجل تاريخ التغيير في rotated_at.
+        
+        Returns:
+            str: الرمز الجديد
+        """
+        max_attempts = 20
+        new_code = None
+        
+        for _ in range(max_attempts):
+            candidate = self._generate_code(4)
+            if self._is_simple_pattern(candidate):
+                continue
+            # تأكد أن الرمز غير مستخدم من سائق آخر
+            if not DriverAccessKey.objects.filter(access_code=candidate).exclude(pk=self.pk).exists():
+                new_code = candidate
+                break
+        
+        if not new_code:
+            raise ValueError("لم يتمكن النظام من إنشاء رمز فريد، حاول مرة أخرى.")
+        
+        # تحديث الرمز وتسجيل وقت التغيير
+        self.access_code = new_code
+        self.rotated_at = timezone.now()
+        # إعادة تعيين ربط الجهاز لإجبار السائق على تسجيل الدخول مجدداً
+        self.device_identifier = None
+        self.save(update_fields=['access_code', 'rotated_at', 'device_identifier'])
+        
+        return new_code
+
     def __str__(self):
         return f"AccessKey for {self.driver.driver_name}"
 

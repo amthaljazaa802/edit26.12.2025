@@ -33,7 +33,8 @@ enum MapStatus { loading, success, failure }
 
 enum MapFilter { all, nearMe, busStops, buses }
 
-class _MainMapScreenState extends State<MainMapScreen> {
+class _MainMapScreenState extends State<MainMapScreen>
+    with TickerProviderStateMixin {
   // --- Controller جديد للنوافذ المنبثقة ---
   final PopupController _popupLayerController = PopupController();
 
@@ -301,6 +302,97 @@ class _MainMapScreenState extends State<MainMapScreen> {
     });
   }
 
+  /// دالة للتحريك السلس على الخريطة مع animation
+  void _animatedMapMove(LatLng destLocation, double destZoom) {
+    final latTween = Tween<double>(
+      begin: _mapController.camera.center.latitude,
+      end: destLocation.latitude,
+    );
+    final lngTween = Tween<double>(
+      begin: _mapController.camera.center.longitude,
+      end: destLocation.longitude,
+    );
+    final zoomTween = Tween<double>(
+      begin: _mapController.camera.zoom,
+      end: destZoom,
+    );
+
+    final controller = AnimationController(
+      duration: const Duration(milliseconds: 600),
+      vsync: this,
+    );
+
+    final animation = CurvedAnimation(
+      parent: controller,
+      curve: Curves.easeInOutCubic,
+    );
+
+    controller.addListener(() {
+      _mapController.move(
+        LatLng(latTween.evaluate(animation), lngTween.evaluate(animation)),
+        zoomTween.evaluate(animation),
+      );
+    });
+
+    controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        controller.dispose();
+      }
+    });
+
+    controller.forward();
+  }
+
+  /// التنقل لنتيجة البحث مع animation وفتح popup
+  void _navigateToSearchResult(SearchResult result) {
+    if (result.type == SearchResultType.stop) {
+      // البحث عن الموقف
+      final stopIndex = _busStops.indexWhere((s) => s.id == result.id);
+      if (stopIndex == -1) return;
+
+      final stop = _busStops[stopIndex];
+
+      // التحريك السلس للموقع
+      _animatedMapMove(stop.position, 17.0);
+
+      // فتح popup بعد انتهاء الانيميشن
+      Future.delayed(const Duration(milliseconds: 650), () {
+        if (!mounted) return;
+
+        // البحث عن marker الموقف في القائمة
+        final stopMarker = _cachedStopMarkers.firstWhere(
+          (m) =>
+              m.key is ValueKey<String> &&
+              (m.key as ValueKey<String>).value == 'stop_${stop.id}',
+          orElse: () => Marker(point: stop.position, child: const SizedBox()),
+        );
+
+        if (stopMarker.key != null) {
+          _popupLayerController.showPopupsOnlyFor([stopMarker]);
+        }
+      });
+    } else if (result.type == SearchResultType.bus) {
+      // البحث عن الباص
+      final busIndex = _buses.indexWhere((b) => b.id == result.id);
+      if (busIndex == -1) return;
+
+      final bus = _buses[busIndex];
+
+      // التحريك السلس للموقع
+      _animatedMapMove(bus.position, 17.0);
+
+      // تفعيل pulse effect للباص وفتح تفاصيله
+      Future.delayed(const Duration(milliseconds: 650), () {
+        if (!mounted) return;
+        _triggerBusPulse(bus.id);
+        _onBusMarkerTapped(bus);
+      });
+    } else if (result.type == SearchResultType.line) {
+      // تطبيق فلتر الخط مع animation
+      _applyLineSelection(result.id, fitBounds: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -371,7 +463,7 @@ class _MainMapScreenState extends State<MainMapScreen> {
                     polylines: [
                       Polyline(
                         points: _selectedLinePolyline,
-                        color: const Color(0xFF1ABC9C).withValues(alpha: 0.18),
+                        color: const Color(0xFF00B2E0).withValues(alpha: 0.18),
                         strokeWidth: 6,
                       ),
                     ],
@@ -604,10 +696,10 @@ class _MainMapScreenState extends State<MainMapScreen> {
                 Column(
                   children: [
                     Container(
-                      width: 32,
-                      height: 32,
+                      width: 36,
+                      height: 36,
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(10),
                         gradient: LinearGradient(colors: gradientColors),
                         border: Border.all(color: Colors.white, width: 2),
                         boxShadow: [
@@ -619,9 +711,9 @@ class _MainMapScreenState extends State<MainMapScreen> {
                         ],
                       ),
                       child: const Icon(
-                        Icons.location_on_rounded,
+                        Icons.directions_bus_filled,
                         color: Colors.white,
-                        size: 16,
+                        size: 20,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -1490,7 +1582,8 @@ class _MainMapScreenState extends State<MainMapScreen> {
             setState(() => _filter = MapFilter.all);
             _rebuildStopMarkers();
             _rebuildBusMarkers();
-            // لا نعيد توجيه الخريطة تلقائياً بعد اختيار نتيجة من البحث
+            // التحريك للموقع المختار مع animation سلس
+            _navigateToSearchResult(result);
           }
         },
         child: Container(

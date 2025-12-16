@@ -21,7 +21,180 @@ async function initDriversPage() {
     let isAddingNewDriver = false;
     let editingDriverId = null;
     let driverToDeleteId = null;
+    let driverToRegenerateId = null;
+    let driverToRegenerateName = null;
     let busesCache = null;
+
+    // إنشاء modal إعادة التوليد ديناميكياً
+    createRegenerateModals();
+
+    function createRegenerateModals() {
+        // Modal تأكيد إعادة التوليد
+        if (!document.getElementById('regenerate-confirm-modal')) {
+            const confirmModal = document.createElement('div');
+            confirmModal.id = 'regenerate-confirm-modal';
+            confirmModal.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm hidden';
+            confirmModal.innerHTML = `
+                <div class="tanaqul-card p-6 max-w-md mx-4">
+                    <div class="text-center">
+                        <div class="mx-auto flex items-center justify-center h-14 w-14 rounded-2xl bg-amber-100 dark:bg-amber-900/20 mb-4">
+                            <span class="material-icons text-amber-500 text-3xl">sync</span>
+                        </div>
+                        <h3 class="text-xl font-bold text-[#2C3E50] dark:text-white mb-2" data-i18n="drivers.regenerate.confirmTitle">تأكيد إعادة توليد الرمز</h3>
+                        <p class="text-gray-500 dark:text-gray-400 mb-2" data-i18n="drivers.regenerate.confirmMessage">هل أنت متأكد من إعادة توليد الرمز الرباعي؟</p>
+                        <p id="regenerate-driver-name" class="text-lg font-semibold text-[#2C3E50] dark:text-white mb-4"></p>
+                        <div class="bg-amber-50 dark:bg-amber-900/20 rounded-lg p-3 mb-6">
+                            <p class="text-amber-700 dark:text-amber-300 text-sm">
+                                <span class="material-icons text-base align-middle mr-1">warning</span>
+                                <span data-i18n="drivers.regenerate.warning">الرمز القديم سيُلغى فوراً وسيحتاج السائق لتسجيل الدخول مجدداً</span>
+                            </p>
+                        </div>
+                        <div class="flex gap-3 justify-center">
+                            <button id="confirm-regenerate-btn" class="flex items-center gap-2 px-5 py-3 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-semibold transition-all">
+                                <span class="material-icons text-lg">sync</span>
+                                <span data-i18n="drivers.regenerate.confirm">نعم، أعد التوليد</span>
+                            </button>
+                            <button id="cancel-regenerate-btn" class="px-5 py-3 bg-[#F5F7FA] dark:bg-[#34495E] hover:bg-gray-200 dark:hover:bg-gray-600 text-[#2C3E50] dark:text-gray-200 rounded-xl font-semibold transition-all" data-i18n="common.cancel">إلغاء</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(confirmModal);
+        }
+
+        // Modal عرض الرمز الجديد
+        if (!document.getElementById('new-code-modal')) {
+            const newCodeModal = document.createElement('div');
+            newCodeModal.id = 'new-code-modal';
+            newCodeModal.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm hidden';
+            newCodeModal.innerHTML = `
+                <div class="tanaqul-card p-6 max-w-md mx-4">
+                    <div class="text-center">
+                        <div class="mx-auto flex items-center justify-center h-14 w-14 rounded-2xl bg-green-100 dark:bg-green-900/20 mb-4">
+                            <span class="material-icons text-green-500 text-3xl">check_circle</span>
+                        </div>
+                        <h3 class="text-xl font-bold text-[#2C3E50] dark:text-white mb-2" data-i18n="drivers.regenerate.successTitle">تم توليد الرمز بنجاح</h3>
+                        <p id="new-code-driver-name" class="text-gray-500 dark:text-gray-400 mb-4"></p>
+                        <div class="bg-[#2C3E50] rounded-2xl p-6 mb-6">
+                            <p class="text-gray-300 text-sm mb-2" data-i18n="drivers.regenerate.newCode">الرمز الجديد:</p>
+                            <div class="flex items-center justify-center gap-3">
+                                <span id="new-access-code" class="text-4xl font-mono font-bold text-white tracking-[0.5em]"></span>
+                                <button id="copy-code-btn" class="p-2 bg-white/10 hover:bg-white/20 rounded-lg transition-all" title="نسخ الرمز">
+                                    <span class="material-icons text-white">content_copy</span>
+                                </button>
+                            </div>
+                        </div>
+                        <p class="text-amber-600 dark:text-amber-400 text-sm mb-4">
+                            <span class="material-icons text-base align-middle mr-1">info</span>
+                            <span data-i18n="drivers.regenerate.saveReminder">احفظ هذا الرمز أو أرسله للسائق الآن</span>
+                        </p>
+                        <button id="close-new-code-modal" class="px-6 py-3 bg-[#2C3E50] hover:bg-[#34495E] text-white rounded-xl font-semibold transition-all" data-i18n="common.close">إغلاق</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(newCodeModal);
+        }
+
+        // إضافة event listeners للـ modals
+        setupRegenerateModalListeners();
+    }
+
+    function setupRegenerateModalListeners() {
+        const confirmModal = document.getElementById('regenerate-confirm-modal');
+        const newCodeModal = document.getElementById('new-code-modal');
+        const confirmBtn = document.getElementById('confirm-regenerate-btn');
+        const cancelBtn = document.getElementById('cancel-regenerate-btn');
+        const closeBtn = document.getElementById('close-new-code-modal');
+        const copyBtn = document.getElementById('copy-code-btn');
+
+        if (confirmBtn) {
+            confirmBtn.addEventListener('click', async () => {
+                if (driverToRegenerateId) {
+                    await regenerateAccessCode(driverToRegenerateId);
+                }
+            });
+        }
+
+        if (cancelBtn) {
+            cancelBtn.addEventListener('click', () => {
+                confirmModal.classList.add('hidden');
+                driverToRegenerateId = null;
+                driverToRegenerateName = null;
+            });
+        }
+
+        if (closeBtn) {
+            closeBtn.addEventListener('click', () => {
+                newCodeModal.classList.add('hidden');
+                fetchDrivers();
+            });
+        }
+
+        if (copyBtn) {
+            copyBtn.addEventListener('click', () => {
+                const code = document.getElementById('new-access-code').textContent;
+                navigator.clipboard.writeText(code).then(() => {
+                    copyBtn.innerHTML = '<span class="material-icons text-green-400">done</span>';
+                    setTimeout(() => {
+                        copyBtn.innerHTML = '<span class="material-icons text-white">content_copy</span>';
+                    }, 2000);
+                });
+            });
+        }
+    }
+
+    function showRegenerateConfirmModal(driverId, driverName) {
+        driverToRegenerateId = driverId;
+        driverToRegenerateName = driverName;
+        document.getElementById('regenerate-driver-name').textContent = driverName;
+        document.getElementById('regenerate-confirm-modal').classList.remove('hidden');
+    }
+
+    function showNewCodeModal(driverName, newCode) {
+        document.getElementById('new-code-driver-name').textContent = driverName;
+        document.getElementById('new-access-code').textContent = newCode;
+        document.getElementById('regenerate-confirm-modal').classList.add('hidden');
+        document.getElementById('new-code-modal').classList.remove('hidden');
+    }
+
+    async function regenerateAccessCode(driverId) {
+        const confirmBtn = document.getElementById('confirm-regenerate-btn');
+        const originalContent = confirmBtn.innerHTML;
+        confirmBtn.innerHTML = '<span class="material-icons animate-spin">sync</span> جاري التوليد...';
+        confirmBtn.disabled = true;
+
+        try {
+            const response = await fetch(`/api/drivers/${driverId}/regenerate-access-code/`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCsrfToken()
+                }
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.error || 'فشل في إعادة توليد الرمز');
+            }
+
+            const data = await response.json();
+            
+            if (data.success) {
+                showNewCodeModal(data.driver_name, data.new_access_code);
+            } else {
+                throw new Error(data.error || 'فشل في إعادة توليد الرمز');
+            }
+        } catch (err) {
+            console.error('Failed to regenerate access code:', err);
+            alert(t('drivers.regenerate.error', 'تعذر إعادة توليد الرمز: ') + err.message);
+            document.getElementById('regenerate-confirm-modal').classList.add('hidden');
+        } finally {
+            confirmBtn.innerHTML = originalContent;
+            confirmBtn.disabled = false;
+            driverToRegenerateId = null;
+            driverToRegenerateName = null;
+        }
+    }
 
     function getCsrfToken() {
         let cookieValue = null;
@@ -179,6 +352,7 @@ async function initDriversPage() {
                             <td class="whitespace-nowrap px-6 py-4 text-center">${formatStatus(driver)}</td>
                             <td class="whitespace-nowrap px-6 py-4 text-center">
                                 <div class="flex flex-col items-center gap-2">
+                                    <button class="regenerate-code text-amber-500 hover:text-amber-400" title="${t('drivers.regenerate.button', 'إعادة توليد الرمز')}"><span class="material-icons text-xl">sync</span></button>
                                     <button class="edit-driver text-primary hover:text-primary/80" title="${t('common.edit', 'Edit')}"><span class="material-icons text-xl">edit</span></button>
                                     <button class="delete-driver text-red-500 hover:text-red-400" title="${t('common.delete', 'Delete')}"><span class="material-icons text-xl">delete</span></button>
                                 </div>
@@ -343,6 +517,12 @@ async function initDriversPage() {
 
         if (!row) return;
         const driverId = row.dataset.driverId;
+        const driverName = row.querySelector('td:first-child')?.textContent || 'السائق';
+
+        if (target.closest('.regenerate-code')) {
+            showRegenerateConfirmModal(parseInt(driverId, 10), driverName);
+            return;
+        }
 
         if (target.closest('.edit-driver')) {
             editingDriverId = parseInt(driverId, 10);

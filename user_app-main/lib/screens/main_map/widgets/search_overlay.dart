@@ -5,8 +5,12 @@ import '../main_map_screen.dart';
 import '../../../repositories/transport_repository.dart';
 import '../../../models/bus.dart';
 import '../../../models/bus_stop.dart';
+import '../../../models/bus_line.dart';
 
-enum SearchResultType { stop, bus }
+/// فلتر البحث المخصص
+enum SearchFilter { all, buses, lines, stops }
+
+enum SearchResultType { stop, bus, line }
 
 class SearchResult {
   final SearchResultType type;
@@ -14,6 +18,7 @@ class SearchResult {
 
   const SearchResult.stop(this.id) : type = SearchResultType.stop;
   const SearchResult.bus(this.id) : type = SearchResultType.bus;
+  const SearchResult.line(this.id) : type = SearchResultType.line;
 }
 
 class SearchOverlay extends StatefulWidget {
@@ -36,15 +41,15 @@ class SearchOverlay extends StatefulWidget {
 
 class _SearchOverlayState extends State<SearchOverlay> {
   final TextEditingController _searchController = TextEditingController();
-  MapFilter _selectedFilter = MapFilter.all;
+  SearchFilter _searchFilter = SearchFilter.all;
   List<Bus> _filteredBuses = [];
   List<BusStop> _filteredStops = [];
+  List<BusLine> _filteredLines = [];
   String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
-    _selectedFilter = MapFilter.all;
     _updateFilteredData();
     _searchController.addListener(_onSearchChanged);
   }
@@ -57,73 +62,66 @@ class _SearchOverlayState extends State<SearchOverlay> {
   }
 
   void _updateFilteredData() {
-    // Force search results to ignore filters and always show all matches
-    _selectedFilter = MapFilter.all;
+    // Filter buses - only if searchFilter allows
+    if (_searchFilter == SearchFilter.all ||
+        _searchFilter == SearchFilter.buses) {
+      _filteredBuses = widget.repository.buses.where((bus) {
+        final matchesSearch =
+            _searchQuery.isEmpty ||
+            bus.licensePlate.toLowerCase().contains(_searchQuery) ||
+            _getLineNameById(
+                  bus.lineId,
+                )?.toLowerCase().contains(_searchQuery) ==
+                true;
+        return matchesSearch;
+      }).toList();
 
-    // Filter buses
-    _filteredBuses = widget.repository.buses.where((bus) {
-      final matchesSearch =
-          _searchQuery.isEmpty ||
-          bus.licensePlate.toLowerCase().contains(_searchQuery) ||
-          _getLineNameById(bus.lineId)?.toLowerCase().contains(_searchQuery) ==
-              true;
-
-      if (!matchesSearch) return false;
-
-      switch (_selectedFilter) {
-        case MapFilter.all:
-          return true;
-        case MapFilter.nearMe:
-          if (widget.userLocation == null) return false;
-          final distance = _calculateDistance(
-            widget.userLocation!,
-            bus.position,
-          );
-          return distance <= 2000; // Within 2km
-        case MapFilter.buses:
-          return true; // Show all buses
-        case MapFilter.busStops:
-          return false; // Hide buses when filtering for stops
+      // Sort by distance if user location available
+      if (widget.userLocation != null) {
+        _filteredBuses.sort((a, b) {
+          final distA = _calculateDistance(widget.userLocation!, a.position);
+          final distB = _calculateDistance(widget.userLocation!, b.position);
+          return distA.compareTo(distB);
+        });
       }
-    }).toList();
+    } else {
+      _filteredBuses = [];
+    }
 
-    // Filter bus stops
-    _filteredStops = widget.repository.busStops.where((stop) {
-      final matchesSearch =
-          _searchQuery.isEmpty ||
-          stop.name.toLowerCase().contains(_searchQuery);
+    // Filter bus stops - only if searchFilter allows
+    if (_searchFilter == SearchFilter.all ||
+        _searchFilter == SearchFilter.stops) {
+      _filteredStops = widget.repository.busStops.where((stop) {
+        final matchesSearch =
+            _searchQuery.isEmpty ||
+            stop.name.toLowerCase().contains(_searchQuery);
+        return matchesSearch;
+      }).toList();
 
-      if (!matchesSearch) return false;
-
-      switch (_selectedFilter) {
-        case MapFilter.all:
-          return true;
-        case MapFilter.nearMe:
-          if (widget.userLocation == null) return false;
-          final distance = _calculateDistance(
-            widget.userLocation!,
-            stop.position,
-          );
-          return distance <= 2000; // Within 2km
-        case MapFilter.busStops:
-          return true; // Show all stops
-        case MapFilter.buses:
-          return false; // Hide stops when filtering for buses
+      // Sort by distance if user location available
+      if (widget.userLocation != null) {
+        _filteredStops.sort((a, b) {
+          final distA = _calculateDistance(widget.userLocation!, a.position);
+          final distB = _calculateDistance(widget.userLocation!, b.position);
+          return distA.compareTo(distB);
+        });
       }
-    }).toList();
+    } else {
+      _filteredStops = [];
+    }
 
-    // Sort by distance if nearMe filter
-    if (_selectedFilter == MapFilter.nearMe && widget.userLocation != null) {
-      _filteredStops.sort((a, b) {
-        final distA = _calculateDistance(widget.userLocation!, a.position);
-        final distB = _calculateDistance(widget.userLocation!, b.position);
-        return distA.compareTo(distB);
-      });
-      _filteredBuses.sort((a, b) {
-        final distA = _calculateDistance(widget.userLocation!, a.position);
-        final distB = _calculateDistance(widget.userLocation!, b.position);
-        return distA.compareTo(distB);
-      });
+    // Filter bus lines - only if searchFilter allows
+    if (_searchFilter == SearchFilter.all ||
+        _searchFilter == SearchFilter.lines) {
+      _filteredLines = widget.repository.busLines.where((line) {
+        final matchesSearch =
+            _searchQuery.isEmpty ||
+            line.name.toLowerCase().contains(_searchQuery) ||
+            line.id.toLowerCase().contains(_searchQuery);
+        return matchesSearch;
+      }).toList();
+    } else {
+      _filteredLines = [];
     }
   }
 
@@ -213,7 +211,45 @@ class _SearchOverlayState extends State<SearchOverlay> {
               ),
             ),
 
-            const SizedBox(height: 24),
+            // Filter Chips
+            Container(
+              height: 50,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  _buildFilterChip(
+                    label: 'الكل',
+                    icon: Icons.search,
+                    isSelected: _searchFilter == SearchFilter.all,
+                    onTap: () => _setSearchFilter(SearchFilter.all),
+                  ),
+                  const SizedBox(width: 10),
+                  _buildFilterChip(
+                    label: 'المواقف',
+                    icon: Icons.place,
+                    isSelected: _searchFilter == SearchFilter.stops,
+                    onTap: () => _setSearchFilter(SearchFilter.stops),
+                  ),
+                  const SizedBox(width: 10),
+                  _buildFilterChip(
+                    label: 'الخطوط',
+                    icon: Icons.route,
+                    isSelected: _searchFilter == SearchFilter.lines,
+                    onTap: () => _setSearchFilter(SearchFilter.lines),
+                  ),
+                  const SizedBox(width: 10),
+                  _buildFilterChip(
+                    label: 'الباصات',
+                    icon: Icons.directions_bus,
+                    isSelected: _searchFilter == SearchFilter.buses,
+                    onTap: () => _setSearchFilter(SearchFilter.buses),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 16),
 
             // Results Section
             Expanded(
@@ -274,7 +310,37 @@ class _SearchOverlayState extends State<SearchOverlay> {
                     }).toList(),
                   ],
 
-                  if (_filteredStops.isEmpty && _filteredBuses.isEmpty)
+                  // Section: Bus Lines
+                  if (_filteredLines.isNotEmpty) ...[
+                    _buildSectionHeader('الخطوط (${_filteredLines.length})'),
+                    const SizedBox(height: 12),
+                    ..._filteredLines.map((line) {
+                      final busesOnLine = widget.repository.buses
+                          .where((b) => b.lineId == line.id)
+                          .toList();
+                      final activeBusCount = busesOnLine
+                          .where((b) => b.status == BusStatus.IN_SERVICE)
+                          .length;
+                      final isActive = activeBusCount > 0;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _buildLineCard(
+                          line.name,
+                          '${line.stopsCount} محطة • ${busesOnLine.length} باص',
+                          isActive,
+                          activeBusCount: activeBusCount,
+                          onTap: () {
+                            Navigator.pop(context, SearchResult.line(line.id));
+                          },
+                        ),
+                      );
+                    }).toList(),
+                    const SizedBox(height: 24),
+                  ],
+
+                  if (_filteredStops.isEmpty &&
+                      _filteredBuses.isEmpty &&
+                      _filteredLines.isEmpty)
                     const Padding(
                       padding: EdgeInsets.only(top: 32),
                       child: Center(
@@ -289,6 +355,142 @@ class _SearchOverlayState extends State<SearchOverlay> {
                       ),
                     ),
                 ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _setSearchFilter(SearchFilter filter) {
+    setState(() {
+      _searchFilter = filter;
+      _updateFilteredData();
+    });
+  }
+
+  Widget _buildFilterChip({
+    required String label,
+    required IconData icon,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFF1ABC9C) : Colors.white,
+          borderRadius: BorderRadius.circular(25),
+          border: Border.all(
+            color: isSelected ? const Color(0xFF1ABC9C) : Colors.grey.shade300,
+            width: 1.5,
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: const Color(0xFF1ABC9C).withValues(alpha: 0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : [],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: isSelected ? Colors.white : const Color(0xFF2C3E50),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: isSelected ? Colors.white : const Color(0xFF2C3E50),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLineCard(
+    String name,
+    String subtitle,
+    bool isActive, {
+    int activeBusCount = 0,
+    VoidCallback? onTap,
+  }) {
+    final statusColor = isActive ? const Color(0xFF1ABC9C) : Colors.grey;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(Icons.route, color: statusColor, size: 24),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF2C3E50),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: statusColor.withValues(alpha: 0.3)),
+              ),
+              child: Text(
+                isActive ? '$activeBusCount نشط' : 'لا يوجد باصات',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: statusColor,
+                ),
               ),
             ),
           ],

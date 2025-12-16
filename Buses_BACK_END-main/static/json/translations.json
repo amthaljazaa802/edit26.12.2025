@@ -277,6 +277,17 @@
         "message": "هل أنت متأكد من حذف هذا السائق؟",
         "confirm": "نعم، احذف",
         "cancel": "إلغاء"
+      },
+      "regenerate": {
+        "button": "إعادة توليد الرمز",
+        "confirmTitle": "تأكيد إعادة توليد الرمز",
+        "confirmMessage": "هل أنت متأكد من إعادة توليد الرمز الرباعي؟",
+        "warning": "الرمز القديم سيُلغى فوراً وسيحتاج السائق لتسجيل الدخول مجدداً",
+        "confirm": "نعم، أعد التوليد",
+        "successTitle": "تم توليد الرمز بنجاح",
+        "newCode": "الرمز الجديد:",
+        "saveReminder": "احفظ هذا الرمز أو أرسله للسائق الآن",
+        "error": "تعذر إعادة توليد الرمز: "
       }
     }
   },
@@ -548,6 +559,17 @@
         "message": "Are you sure you want to delete this driver?",
         "confirm": "Yes, Delete",
         "cancel": "Cancel"
+      },
+      "regenerate": {
+        "button": "Regenerate Code",
+        "confirmTitle": "Confirm Code Regeneration",
+        "confirmMessage": "Are you sure you want to regenerate the access code?",
+        "warning": "The old code will be invalidated immediately and the driver will need to log in again",
+        "confirm": "Yes, Regenerate",
+        "successTitle": "Code Generated Successfully",
+        "newCode": "New Code:",
+        "saveReminder": "Save this code or send it to the driver now",
+        "error": "Failed to regenerate code: "
       }
     }
   }
