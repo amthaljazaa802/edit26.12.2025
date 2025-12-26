@@ -45,6 +45,7 @@ class BusStopPopup extends StatefulWidget {
 
 class _BusStopPopupState extends State<BusStopPopup> {
   List<_BusArrivalInfo> _upcomingBuses = [];
+  List<BusLine> _linesAtThisStop = [];
   bool _isLoading = true;
 
   @override
@@ -52,6 +53,7 @@ class _BusStopPopupState extends State<BusStopPopup> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _calculateArrivalTimes();
+      _findLinesAtStop();
     });
   }
 
@@ -68,6 +70,25 @@ class _BusStopPopupState extends State<BusStopPopup> {
         });
       }
       _calculateArrivalTimes();
+      _findLinesAtStop();
+    }
+  }
+
+  void _findLinesAtStop() {
+    // البحث عن الخطوط التي تمر من هذا الموقف
+    final linesPassingThrough = widget.allBusLines.where((line) {
+      // تحقق من المواقف المرتبة
+      if (line.orderedStops.isNotEmpty) {
+        return line.orderedStops.any((ls) => ls.stopId == widget.stop.id);
+      }
+      // تحقق من المواقف العادية
+      return line.stops.any((s) => s.id == widget.stop.id);
+    }).toList();
+
+    if (mounted) {
+      setState(() {
+        _linesAtThisStop = linesPassingThrough;
+      });
     }
   }
 
@@ -93,8 +114,16 @@ class _BusStopPopupState extends State<BusStopPopup> {
   ) {
     if (buses.isEmpty) return [];
 
-    // Calculate distance and arrival time for each bus
-    final busInfoList = buses.map((bus) {
+    // فلترة الباصات: فقط الباصات التي تتبع للخطوط التي تمر من هذا الموقف
+    final lineIdsAtThisStop = _linesAtThisStop.map((line) => line.id).toSet();
+    final relevantBuses = buses
+        .where((bus) => lineIdsAtThisStop.contains(bus.lineId))
+        .toList();
+
+    if (relevantBuses.isEmpty) return [];
+
+    // Calculate distance and arrival time for each relevant bus
+    final busInfoList = relevantBuses.map((bus) {
       final double directDistance = Geolocator.distanceBetween(
         bus.position.latitude,
         bus.position.longitude,
@@ -112,6 +141,7 @@ class _BusStopPopupState extends State<BusStopPopup> {
       final minutes = _estimateArrivalTimeInMinutes(
         distanceAlongRoute,
         busSpeedKmh: bus.currentSpeed,
+        directDistance: directDistance,
       );
       final lineName = _getLineNameById(bus.lineId);
 
@@ -131,11 +161,18 @@ class _BusStopPopupState extends State<BusStopPopup> {
   int _estimateArrivalTimeInMinutes(
     double distanceInMeters, {
     double busSpeedKmh = 0,
+    double directDistance = 0,
   }) {
-    // استخدام السرعة الفعلية فقط - إذا الباص متوقف يرجع -1
-    if (busSpeedKmh < 1.0) return -1; // الباص متوقف
+    // الأولوية للمسافة: إذا الباص قريب من الموقف (< 50 متر) = بالموقف
+    if (directDistance < 50) {
+      return -2; // بالموقف (سواء متوقف أو متحرك)
+    }
+
+    // إذا الباص بعيد ومتوقف
+    if (busSpeedKmh < 1.0) return -1; // متوقف
+
+    // حساب عادي للباصات المتحركة البعيدة
     final speedMps = busSpeedKmh * 1000 / 3600;
-    if (distanceInMeters < 50) return 0;
     final timeInSeconds = distanceInMeters / speedMps;
     return (timeInSeconds / 60).ceil();
   }
@@ -486,7 +523,9 @@ class _BusStopPopupState extends State<BusStopPopup> {
                                       vertical: 6,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: busInfo.arrivalMinutes == 0
+                                      color: busInfo.arrivalMinutes == -2
+                                          ? Colors.blue.withValues(alpha: 0.1)
+                                          : busInfo.arrivalMinutes == 0
                                           ? Colors.green.withValues(alpha: 0.1)
                                           : busInfo.arrivalMinutes < 0
                                           ? Colors.orange.withValues(alpha: 0.1)
@@ -498,17 +537,23 @@ class _BusStopPopupState extends State<BusStopPopup> {
                                     child: Column(
                                       children: [
                                         Text(
-                                          busInfo.arrivalMinutes == 0
+                                          busInfo.arrivalMinutes == -2
+                                              ? 'بالموقف'
+                                              : busInfo.arrivalMinutes == 0
                                               ? 'وصل'
                                               : busInfo.arrivalMinutes < 0
                                               ? 'متوقف'
                                               : '${busInfo.arrivalMinutes}',
                                           style: TextStyle(
-                                            fontSize: busInfo.arrivalMinutes < 0
+                                            fontSize:
+                                                busInfo.arrivalMinutes < 0 ||
+                                                    busInfo.arrivalMinutes == 0
                                                 ? 13
                                                 : 16,
                                             fontWeight: FontWeight.bold,
-                                            color: busInfo.arrivalMinutes == 0
+                                            color: busInfo.arrivalMinutes == -2
+                                                ? Colors.blue
+                                                : busInfo.arrivalMinutes == 0
                                                 ? Colors.green
                                                 : busInfo.arrivalMinutes < 0
                                                 ? Colors.orange

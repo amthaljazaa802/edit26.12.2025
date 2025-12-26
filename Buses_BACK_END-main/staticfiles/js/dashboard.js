@@ -296,7 +296,7 @@ function initDashboard() {
             } else {
                 alertsContainer.innerHTML = `
                     <div class="text-center py-8 text-gray-500 dark:text-gray-400">
-                        <span class="material-symbols-outlined text-4xl mb-2 block opacity-50">check_circle</span>
+                        <img src="/static/icons/check_circle_green.svg" alt="" class="w-12 h-12 mx-auto mb-3 opacity-80" />
                         <p>${window.i18n.getText('dashboard.alerts.noAlerts')}</p>
                     </div>
                 `;

@@ -45,13 +45,28 @@ class TrackingService {
   // Server-provided ETAs from WebSocket: busId -> {stopId -> etaMinutes}
   final Map<String, Map<String, int>> _serverEtaByBus = {};
 
+  // Track last passed stop index for each bus (for search window optimization)
+  final Map<String, int> _lastPassedStopIndex = {};
+
+  // ETA smoothing: track smoothed speed for each bus (EMA - Exponential Moving Average)
+  final Map<String, double> _smoothedSpeeds = {};
+
+  // Position smoothing: track smoothed positions for smooth bus movement animation
+  final Map<String, LatLng> _smoothedPositions = {};
+
+  // ETA rate limiting: track previous ETA for each stop to prevent sudden jumps
+  final Map<String, Map<String, int>> _previousEtas =
+      {}; // busId -> {stopId -> eta}
+
   // Movement-based throttling for bus updates
   final Map<String, LatLng> _lastBusPositions = <String, LatLng>{};
   DateTime _lastBusEmit = DateTime.fromMillisecondsSinceEpoch(0);
-  static const Duration _busEmitCooldown = Duration(milliseconds: 900);
+  static const Duration _busEmitCooldown = Duration(
+    milliseconds: 600,
+  ); // Faster updates for smoother animation
   static const Duration _busEmitMaxInterval = Duration(seconds: 5);
   static const double _busMovementThresholdMeters =
-      30.0; // ~1–2 frames/sec + significant move
+      20.0; // Lower threshold for more responsive updates
 
   // --- 2. إضافة Getters للوصول الفوري للبيانات المخزنة ---
   //    هذا يسمح لأي شاشة بسؤال الخدمة عن آخر بيانات لديها.
@@ -200,6 +215,20 @@ class TrackingService {
             (longitude as num).toDouble(),
           );
 
+          // Get current speed for smoothing calculations
+          final currentSpeed =
+              reportedSpeed ??
+              (_buses.isNotEmpty && busIndex != -1
+                  ? _buses[busIndex].currentSpeed
+                  : 0);
+
+          // === POSITION SMOOTHING: Apply EMA to position for smooth animation ===
+          final smoothedPosition = _getSmoothedPosition(
+            busId,
+            newPosition,
+            currentSpeed,
+          );
+
           if (busIndex != -1) {
             // تحديث موقع الحافلة الموجودة
             // عند استلام موقع جديد = الباص نشط حتماً
@@ -208,7 +237,8 @@ class TrackingService {
                 ? lineIdFromPayload
                 : _buses[busIndex].lineId;
             _buses[busIndex] = _buses[busIndex].copyWith(
-              position: newPosition,
+              position:
+                  smoothedPosition, // ← Use smoothed position instead of raw
               isActive: true,
               status: BusStatus.IN_SERVICE,
               lastUpdate: DateTime.now(),
@@ -219,14 +249,15 @@ class TrackingService {
                   _buses[busIndex].driverName,
             );
             debugPrint(
-              '[WebSocket] Updated bus $busId to ${newPosition.latitude}, ${newPosition.longitude}',
+              '[WebSocket] Updated bus $busId to smoothed position (${smoothedPosition.latitude}, ${smoothedPosition.longitude})',
             );
           } else {
             // Auto-add new bus from WebSocket (wasn't in initial fetch)
             final newBus = Bus(
               id: busId,
               licensePlate: data['license_plate']?.toString() ?? 'Unknown',
-              position: newPosition,
+              position:
+                  smoothedPosition, // ← Use smoothed position for new bus too
               lineId: lineIdFromPayload ?? '',
               status: BusStatus.IN_SERVICE,
               isActive: true,
@@ -415,6 +446,9 @@ class TrackingService {
 
   // الدالة الرئيسية الذكية (تبقى كما هي)
   Future<void> fetchInitialData() async {
+    debugPrint(
+      '[TrackingService] ⚡ fetchInitialData() started, useMockData=$_useMockData',
+    );
     if (_useMockData) {
       debugPrint('[log] Using Mock Data mode. Loading all fake data...');
       await _loadMockData();
@@ -428,6 +462,7 @@ class TrackingService {
       // Start periodic staleness checks to remove buses that stopped reporting
       _startStalenessTimer();
     }
+    debugPrint('[TrackingService] ✅ fetchInitialData() completed');
   }
 
   // دالة البيانات الوهمية (تم تحديثها لتعبئة الذاكرة)
@@ -454,6 +489,7 @@ class TrackingService {
 
   // دالة البيانات الحقيقية (تم تحديثها لتعبئة الذاكرة)
   Future<void> _loadRealDataFromServer() async {
+    debugPrint('[API] 🔍 Starting to load data from server: $_apiUrl');
     try {
       // إعداد Headers مع Token للمصادقة
       final headers = {
@@ -462,9 +498,14 @@ class TrackingService {
         'ngrok-skip-browser-warning': 'true', // Required for ngrok
       };
 
+      debugPrint(
+        '[API] Headers prepared with token: ${AppConfig.authToken.substring(0, 10)}...',
+      );
+
       // Timeout for API requests to prevent hanging
       const timeout = Duration(seconds: 20);
 
+      debugPrint('[API] 📍 Fetching bus stops...');
       final stopsResponse = await http
           .get(Uri.parse('$_apiUrl/api/bus-stops/'), headers: headers)
           .timeout(
@@ -473,6 +514,7 @@ class TrackingService {
               throw Exception('Request timeout - bus stops');
             },
           );
+      debugPrint('[API] Bus stops response: ${stopsResponse.statusCode}');
       if (stopsResponse.statusCode == 200) {
         final List<dynamic> stopsJson = json.decode(stopsResponse.body);
         final List<BusStop> stops = stopsJson
@@ -481,6 +523,7 @@ class TrackingService {
         _busStops.clear();
         _busStops.addAll(stops);
         _emitBusStopsIfChanged();
+        debugPrint('[API] ✅ Loaded ${stops.length} bus stops');
       } else {
         throw Exception(
           'Failed to load bus stops: ${stopsResponse.statusCode}',
@@ -489,6 +532,7 @@ class TrackingService {
 
       // جلب الباصات - API يرجع is_active لكل باص
       // Fetch buses - API returns is_active for each bus
+      debugPrint('[API] 🚌 Fetching buses...');
       final busesResponse = await http
           .get(Uri.parse('$_apiUrl/api/buses/'), headers: headers)
           .timeout(
@@ -497,6 +541,7 @@ class TrackingService {
               throw Exception('Request timeout - buses');
             },
           );
+      debugPrint('[API] Buses response: ${busesResponse.statusCode}');
       if (busesResponse.statusCode == 200) {
         final List<dynamic> busesJson = json.decode(busesResponse.body);
         // عرض فقط الباصات النشطة (تطبيق السائق شغال)
@@ -510,12 +555,13 @@ class TrackingService {
         _buses.addAll(activeBuses);
         _emitBusesIfChanged();
         debugPrint(
-          '[API] Loaded ${activeBuses.length} active buses (${allBuses.length} total)',
+          '[API] ✅ Loaded ${activeBuses.length} active buses (${allBuses.length} total)',
         );
       } else {
         throw Exception('Failed to load buses: ${busesResponse.statusCode}');
       }
 
+      debugPrint('[API] 🛣️ Fetching bus lines...');
       final linesResponse = await http
           .get(Uri.parse('$_apiUrl/api/bus-lines/'), headers: headers)
           .timeout(
@@ -524,6 +570,7 @@ class TrackingService {
               throw Exception('Request timeout - bus lines');
             },
           );
+      debugPrint('[API] Bus lines response: ${linesResponse.statusCode}');
       if (linesResponse.statusCode == 200) {
         final List<dynamic> linesJson = json.decode(linesResponse.body);
         final List<BusLine> lines = linesJson
@@ -532,6 +579,7 @@ class TrackingService {
         _busLines.clear();
         _busLines.addAll(lines);
         _emitBusLinesIfChanged();
+        debugPrint('[API] ✅ Loaded ${lines.length} bus lines');
       } else {
         throw Exception(
           'Failed to load bus lines: ${linesResponse.statusCode}',
@@ -539,10 +587,10 @@ class TrackingService {
       }
 
       debugPrint(
-        '[API] Successfully loaded data from server with authentication',
+        '[API] ✅ Successfully loaded all data from server with authentication',
       );
     } catch (e) {
-      debugPrint('[API] Error loading data: $e');
+      debugPrint('[API] ❌ Error loading data: $e');
       _busStopsController.addError('Failed to fetch stops: $e');
       _busController.addError('Failed to fetch buses: $e');
       _busLinesController.addError('Failed to fetch lines: $e');
@@ -616,6 +664,9 @@ class TrackingService {
         _staleCounters.remove(id);
         _clearEtaForBus(id);
       }
+
+      // Clean up ETA smoothing data
+      _cleanupOldEtaData();
 
       // Force immediate emission so UI updates to remove stale buses
       _lastBusEmit = DateTime.fromMillisecondsSinceEpoch(0);
@@ -789,6 +840,197 @@ class TrackingService {
 
   double _deg2rad(double deg) => deg * (3.141592653589793 / 180.0);
 
+  /// Calculate bearing (direction) from one point to another in degrees (0-360)
+  /// Returns the compass direction from 'from' position to 'to' position
+  double _calculateBearing(LatLng from, LatLng to) {
+    final lat1 = _deg2rad(from.latitude);
+    final lat2 = _deg2rad(to.latitude);
+    final dLon = _deg2rad(to.longitude - from.longitude);
+
+    final y = math.sin(dLon) * math.cos(lat2);
+    final x =
+        math.cos(lat1) * math.sin(lat2) -
+        math.sin(lat1) * math.cos(lat2) * math.cos(dLon);
+
+    final bearing = math.atan2(y, x) * 180 / math.pi;
+    return (bearing + 360) % 360; // Normalize to 0-360
+  }
+
+  /// Calculate angular difference between two bearings (0-180 degrees)
+  double _bearingDifference(double bearing1, double bearing2) {
+    final diff = (bearing1 - bearing2).abs() % 360;
+    return diff > 180 ? 360 - diff : diff;
+  }
+
+  /// Get smoothed position using Exponential Moving Average (EMA)
+  /// This creates smooth movement animation by interpolating between positions
+  LatLng _getSmoothedPosition(
+    String busId,
+    LatLng newPosition,
+    double currentSpeed,
+  ) {
+    final previousSmoothed = _smoothedPositions[busId];
+
+    if (previousSmoothed == null) {
+      // First time seeing this bus - use actual position
+      _smoothedPositions[busId] = newPosition;
+      debugPrint('[Position-Smoothing] Bus $busId: initial position');
+      return newPosition;
+    }
+
+    // Check if this is a GPS jump (distance > 200m)
+    final jumpDistance = Geolocator.distanceBetween(
+      previousSmoothed.latitude,
+      previousSmoothed.longitude,
+      newPosition.latitude,
+      newPosition.longitude,
+    );
+
+    if (jumpDistance > 200) {
+      // Large jump - likely GPS error, teleport immediately
+      _smoothedPositions[busId] = newPosition;
+      debugPrint(
+        '[Position-Smoothing] Bus $busId: GPS jump (${jumpDistance.toStringAsFixed(0)}m) - teleporting',
+      );
+      return newPosition;
+    }
+
+    // Dynamic alpha based on speed and distance:
+    // - High speed = more responsive (alpha 0.4)
+    // - Low speed = more smoothing (alpha 0.2)
+    // - Very close to target = jump to exact position
+    double alpha;
+
+    if (jumpDistance < 5) {
+      // Very close - snap to exact position
+      alpha = 1.0;
+    } else if (currentSpeed > 40) {
+      alpha = 0.4; // Fast moving bus - more responsive
+    } else if (currentSpeed > 20) {
+      alpha = 0.3; // Medium speed
+    } else {
+      alpha = 0.2; // Slow or stationary - smooth movement
+    }
+
+    // EMA formula for position
+    final smoothedLat =
+        (alpha * newPosition.latitude) +
+        ((1 - alpha) * previousSmoothed.latitude);
+    final smoothedLng =
+        (alpha * newPosition.longitude) +
+        ((1 - alpha) * previousSmoothed.longitude);
+
+    final smoothed = LatLng(smoothedLat, smoothedLng);
+    _smoothedPositions[busId] = smoothed;
+
+    debugPrint(
+      '[Position-Smoothing] Bus $busId: jump=${jumpDistance.toStringAsFixed(1)}m, '
+      'speed=${currentSpeed.toStringAsFixed(1)} km/h, α=$alpha',
+    );
+
+    return smoothed;
+  }
+
+  /// Get smoothed speed for a bus using Exponential Moving Average (EMA)
+  /// This prevents sudden jumps in ETA calculations when speed changes
+  double _getSmoothedSpeed(String busId, double currentSpeed) {
+    // Special case: bus is completely stopped - immediate response
+    if (currentSpeed < 1.0) {
+      _smoothedSpeeds[busId] = 0.0;
+      return 0.0;
+    }
+
+    // Get previous smoothed speed or initialize with current speed
+    final previousSmoothed = _smoothedSpeeds[busId];
+
+    if (previousSmoothed == null) {
+      // First time seeing this bus - start with current speed
+      _smoothedSpeeds[busId] = currentSpeed;
+      debugPrint(
+        '[ETA-Smoothing] Bus $busId: initial speed ${currentSpeed.toStringAsFixed(1)} km/h',
+      );
+      return currentSpeed;
+    }
+
+    // Dynamic alpha based on current speed:
+    // - Higher speed = more responsive (alpha 0.3)
+    // - Lower speed = more smoothing (alpha 0.2)
+    final double alpha = currentSpeed > 50 ? 0.3 : 0.2;
+
+    // EMA formula: smoothed = (alpha × current) + ((1 - alpha) × previous)
+    final smoothed = (alpha * currentSpeed) + ((1 - alpha) * previousSmoothed);
+    _smoothedSpeeds[busId] = smoothed;
+
+    debugPrint(
+      '[ETA-Smoothing] Bus $busId: current=${currentSpeed.toStringAsFixed(1)} km/h, '
+      'smoothed=${smoothed.toStringAsFixed(1)} km/h (α=$alpha)',
+    );
+
+    return smoothed;
+  }
+
+  /// Apply rate limiting to ETA to prevent sudden large changes
+  int _applyRateLimiting(
+    String busId,
+    String stopId,
+    int newEta,
+    double currentSpeed,
+  ) {
+    // Get previous ETA for this specific stop
+    final stopEtas = _previousEtas[busId];
+    if (stopEtas == null) {
+      // First time calculating ETA for this bus
+      _previousEtas[busId] = {stopId: newEta};
+      return newEta;
+    }
+
+    final previousEta = stopEtas[stopId];
+    if (previousEta == null) {
+      // First time calculating ETA for this stop
+      stopEtas[stopId] = newEta;
+      return newEta;
+    }
+
+    // Dynamic max change based on speed:
+    // - High speed (>40 km/h) = allow ±2 minutes change
+    // - Normal/low speed = allow ±1 minute change
+    final int maxChange = currentSpeed > 40 ? 2 : 1;
+
+    final int change = newEta - previousEta;
+
+    // Check if change exceeds limit
+    if (change.abs() > maxChange) {
+      // Limit the change
+      final limitedEta = previousEta + (change > 0 ? maxChange : -maxChange);
+      stopEtas[stopId] = limitedEta;
+
+      debugPrint(
+        '[ETA-RateLimit] Bus $busId, Stop $stopId: '
+        'new=$newEta, prev=$previousEta, limited=$limitedEta (max±$maxChange min)',
+      );
+
+      return limitedEta;
+    } else {
+      // Change is within acceptable range
+      stopEtas[stopId] = newEta;
+      return newEta;
+    }
+  }
+
+  /// Clean up old ETA data for buses that are no longer active
+  void _cleanupOldEtaData() {
+    final activeBusIds = _buses.map((b) => b.id).toSet();
+
+    // Remove smoothed speeds for inactive buses
+    _smoothedSpeeds.removeWhere((busId, _) => !activeBusIds.contains(busId));
+
+    // Remove smoothed positions for inactive buses
+    _smoothedPositions.removeWhere((busId, _) => !activeBusIds.contains(busId));
+
+    // Remove previous ETAs for inactive buses
+    _previousEtas.removeWhere((busId, _) => !activeBusIds.contains(busId));
+  }
+
   /// Calculate upcoming stops for a specific bus
   /// Returns list of upcoming stops with estimated arrival times
   BusStopInfo? getUpcomingStops(String busId) {
@@ -834,10 +1076,65 @@ class TrackingService {
         '[UpcomingStops] Processing ${stopsToUse.length} stops for bus $busId (ordered: $useOrderedStops)',
       );
 
-      // Identify the nearest stop to current bus position (by direct distance)
+      // === HYBRID SOLUTION: Window + Bearing + Ordered Stops ===
+
+      // Get bus speed first (will be used throughout)
+      final double busSpeedKmh = bus.currentSpeed;
+
+      // Step 1: Determine search window size based on bus speed
+      final int searchWindowSize = busSpeedKmh > 50
+          ? 8
+          : (busSpeedKmh > 20 ? 5 : 3);
+      debugPrint(
+        '[UpcomingStops] Search window size: $searchWindowSize (speed: ${busSpeedKmh.toStringAsFixed(1)} km/h)',
+      );
+
+      // Step 2: Get last passed stop index or initialize it
+      final int? lastPassedIndex = _lastPassedStopIndex[busId];
+
+      // Step 3: Build search window (limited set of stops to check)
+      List<int> searchIndices = [];
+
+      if (lastPassedIndex != null &&
+          lastPassedIndex >= 0 &&
+          lastPassedIndex < stopsToUse.length) {
+        // Search in next N stops after last passed stop
+        for (int offset = 1; offset <= searchWindowSize; offset++) {
+          final idx = (lastPassedIndex + offset) % stopsToUse.length;
+          searchIndices.add(idx);
+        }
+        debugPrint(
+          '[UpcomingStops] Window based on last stop #$lastPassedIndex: $searchIndices',
+        );
+      } else {
+        // First time or unknown - search all stops (fallback to original behavior)
+        searchIndices = List.generate(stopsToUse.length, (i) => i);
+        debugPrint(
+          '[UpcomingStops] First run - searching all ${searchIndices.length} stops',
+        );
+      }
+
+      // Step 4: Calculate bus movement bearing (if moving)
+      double? busBearing;
+      final previousPosition = _lastBusPositions[busId];
+      if (previousPosition != null && busSpeedKmh >= 5.0) {
+        busBearing = _calculateBearing(previousPosition, bus.position);
+        debugPrint(
+          '[UpcomingStops] Bus bearing: ${busBearing.toStringAsFixed(1)}° (moving)',
+        );
+      } else {
+        debugPrint(
+          '[UpcomingStops] Bus stationary or no previous position - skipping bearing filter',
+        );
+      }
+
+      // Step 5: Find best stop in search window
       int nearestIndex = 0;
       double nearestDistance = double.infinity;
-      for (int i = 0; i < stopsToUse.length; i++) {
+      double bestScore = double.infinity;
+      String selectionReason = 'default';
+
+      for (final i in searchIndices) {
         final stop = stopsToUse[i];
         final distance = Geolocator.distanceBetween(
           bus.position.latitude,
@@ -845,11 +1142,81 @@ class TrackingService {
           stop.position.latitude,
           stop.position.longitude,
         );
-        if (distance < nearestDistance) {
+
+        // Calculate score based on distance and bearing
+        double score = distance;
+
+        // Apply bearing filter if bus is moving
+        if (busBearing != null) {
+          final stopBearing = _calculateBearing(bus.position, stop.position);
+          final bearingDiff = _bearingDifference(busBearing, stopBearing);
+
+          // Heavily penalize stops behind the bus (>90° difference)
+          if (bearingDiff > 90) {
+            score += 10000; // Make backward stops very unlikely
+            debugPrint(
+              '[UpcomingStops]   Stop #$i: ${stop.name} - BEHIND (bearing diff: ${bearingDiff.toStringAsFixed(1)}°)',
+            );
+          } else {
+            // Small bonus for stops more aligned with movement direction
+            score +=
+                bearingDiff * 2; // Add up to 180m penalty for sideways stops
+            debugPrint(
+              '[UpcomingStops]   Stop #$i: ${stop.name} - dist: ${distance.toStringAsFixed(0)}m, bearing diff: ${bearingDiff.toStringAsFixed(1)}°, score: ${score.toStringAsFixed(0)}',
+            );
+          }
+        } else {
+          debugPrint(
+            '[UpcomingStops]   Stop #$i: ${stop.name} - dist: ${distance.toStringAsFixed(0)}m (no bearing)',
+          );
+        }
+
+        // Select stop with best score
+        if (score < bestScore) {
+          bestScore = score;
           nearestDistance = distance;
           nearestIndex = i;
+          selectionReason = busBearing != null
+              ? 'bearing+distance'
+              : 'distance-only';
         }
       }
+
+      // Step 6: Validation - check if result is reasonable
+      if (nearestDistance > 500) {
+        debugPrint(
+          '[UpcomingStops] ⚠️ Selected stop is >500m away! Expanding search...',
+        );
+        // Fallback: search all stops if window result seems wrong
+        for (int i = 0; i < stopsToUse.length; i++) {
+          if (searchIndices.contains(i)) continue; // Skip already checked stops
+
+          final stop = stopsToUse[i];
+          final distance = Geolocator.distanceBetween(
+            bus.position.latitude,
+            bus.position.longitude,
+            stop.position.latitude,
+            stop.position.longitude,
+          );
+
+          if (distance < nearestDistance) {
+            nearestDistance = distance;
+            nearestIndex = i;
+            selectionReason = 'fallback-all-stops';
+            debugPrint(
+              '[UpcomingStops]   Fallback found closer stop #$i: ${stop.name} at ${distance.toStringAsFixed(0)}m',
+            );
+          }
+        }
+      }
+
+      // Step 7: Update last passed stop index for next iteration
+      _lastPassedStopIndex[busId] = nearestIndex;
+
+      debugPrint(
+        '[UpcomingStops] ✓ Selected stop #$nearestIndex: ${stopsToUse[nearestIndex].name} '
+        '(dist: ${nearestDistance.toStringAsFixed(0)}m, reason: $selectionReason)',
+      );
 
       // Build a circular sequence starting from the nearest stop to keep the route order
       final List<BusStop> orderedUpcoming = [
@@ -873,9 +1240,20 @@ class TrackingService {
           .toList();
 
       // Calculate cumulative distance along the line (circular) to keep ETA monotonic
-      final double busSpeedKmh = bus.currentSpeed;
-      final double speedMps = busSpeedKmh * 1000 / 3600;
+      // (busSpeedKmh already declared above)
+
+      // === SPEED SMOOTHING: Use EMA to prevent sudden ETA jumps ===
+      final double smoothedSpeedKmh = _getSmoothedSpeed(busId, busSpeedKmh);
+      final double speedMps = smoothedSpeedKmh * 1000 / 3600;
       double runningDistance = 0;
+
+      // Get the estimated total line time for circular calculations
+      final totalLineStops = busLine.orderedStops.length;
+      final lastStopTime = totalLineStops > 0
+          ? busLine.orderedStops
+                .map((ls) => ls.estimatedMinutesFromStart)
+                .reduce((a, b) => a > b ? a : b)
+          : 0;
 
       final List<UpcomingStop> upcomingStops = [];
       for (int i = 0; i < orderedUpcoming.length; i++) {
@@ -899,7 +1277,7 @@ class TrackingService {
           );
         }
 
-        // Calculate estimated time
+        // Calculate estimated time with circular route logic
         int estimatedMinutes;
         final String stopIdKey = stop.id.toString();
         final int? serverEtaMinutes = serverEtaForBus?[stopIdKey];
@@ -907,10 +1285,42 @@ class TrackingService {
         if (serverEtaMinutes != null) {
           // Use real-time ETA pushed by the server over WebSocket
           estimatedMinutes = serverEtaMinutes;
-        } else if (busSpeedKmh < 1.0) {
+        } else if (smoothedSpeedKmh < 1.0) {
+          // Bus is stopped - immediate response (bypass smoothing)
           estimatedMinutes = -1; // الباص متوقف
         } else {
-          estimatedMinutes = (runningDistance / speedMps / 60).ceil();
+          // Calculate time based on distance and speed, plus circular route logic
+          if (i < (stopsToUse.length - nearestIndex)) {
+            // Still in first part of circular route (normal calculation)
+            estimatedMinutes = (runningDistance / speedMps / 60).ceil();
+          } else {
+            // We've wrapped around - add full route time
+            final baseTime = (runningDistance / speedMps / 60);
+            final wrapAroundAddition = (i >= (stopsToUse.length - nearestIndex))
+                ? ((totalLineStops > 0)
+                      ? (lastStopTime * 0.8)
+                      : 30) // Add ~80% of total route time
+                : 0;
+            estimatedMinutes = (baseTime + wrapAroundAddition).ceil();
+          }
+
+          // Ensure minimum time difference between sequential stops
+          if (i > 0 && upcomingStops.isNotEmpty) {
+            final prevEta = upcomingStops.last.estimatedTimeMinutes;
+            if (prevEta > 0 && estimatedMinutes <= prevEta) {
+              estimatedMinutes = prevEta + 3; // Minimum 3 minutes between stops
+            }
+          }
+
+          // === RATE LIMITING: Prevent sudden large changes in ETA ===
+          if (estimatedMinutes > 0) {
+            estimatedMinutes = _applyRateLimiting(
+              busId,
+              stop.id.toString(),
+              estimatedMinutes,
+              smoothedSpeedKmh,
+            );
+          }
         }
 
         final originalIndex = (nearestIndex + i) % stopsToUse.length;

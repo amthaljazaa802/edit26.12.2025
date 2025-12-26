@@ -130,14 +130,15 @@ class BusSerializer(serializers.ModelSerializer):
 
 class BusStopSerializer(serializers.ModelSerializer):
     location = LocationSerializer(read_only=True)
-    lines = serializers.SerializerMethodField()
+    routes = serializers.SerializerMethodField()
+    lines = serializers.SerializerMethodField()  # Kept for backward compatibility
     
     class Meta:
         model = BusStop
-        fields = ['stop_id', 'stop_name', 'location', 'lines']
+        fields = ['stop_id', 'stop_name', 'location', 'routes', 'lines']
     
-    def get_lines(self, obj):
-        """Get all bus lines that pass through this stop with order info"""
+    def get_routes(self, obj):
+        """Get all bus routes/lines that pass through this stop"""
         line_stops = BusLineStop.objects.filter(
             bus_stop=obj
         ).select_related('bus_line').order_by('bus_line__route_name', 'order')
@@ -148,10 +149,12 @@ class BusStopSerializer(serializers.ModelSerializer):
                 'route_name': ls.bus_line.route_name,
                 'order': ls.order,
                 'estimated_minutes': ls.estimated_minutes_from_start,
-                'is_major_stop': ls.is_major_stop
-            }
-            for ls in line_stops
+            } for ls in line_stops
         ]
+    
+    def get_lines(self, obj):
+        """Get all bus lines that pass through this stop with order info (backward compatibility)"""
+        return self.get_routes(obj)
 
 class BusStopWithOrderSerializer(serializers.ModelSerializer):
     """Deprecated - use BusLineStopSerializer instead"""

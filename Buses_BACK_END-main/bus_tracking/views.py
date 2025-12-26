@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework.decorators import action, api_view # <-- IMPORT ADDED HERE
 from rest_framework.response import Response
 from django.utils import timezone
+from django.db import models
 from .models import (
     Bus,
     BusLine,
@@ -177,14 +178,15 @@ def _ordered_stops_for_line(bus_line: BusLine) -> List[BusLineStop]:
 def _compute_cumulative_distances_from_point(lat: float, lon: float, stops: List[BusLineStop], arrival_threshold_km: float = 0.1) -> Tuple[int, List[float]]:
     """
     Given a starting point (lat, lon) and an ordered list of BusLineStop, compute cumulative
-    distances (in km) from that point to each stop starting from the chosen next stop index.
+    distances (in km) from that point to each stop in circular route order.
 
     Logic:
     - Find nearest stop index by straight-line distance.
     - If within arrival_threshold_km, consider the bus as "at" that stop and start from next stop.
     - Otherwise, start from the nearest stop.
-    Returns (start_index, cumulative_distances_from_start_index)
-    where cumulative_distances[i] corresponds to distance to stops[start_index + i].
+    - Calculate distances in circular order (after last stop, wrap to first)
+    Returns (start_index, cumulative_distances_in_circular_order)
+    where cumulative_distances[i] corresponds to distance to the i-th stop in circular sequence.
     """
     if not stops:
         return 0, []
@@ -198,24 +200,26 @@ def _compute_cumulative_distances_from_point(lat: float, lon: float, stops: List
 
     # Decide start index
     if distances_to_stops[nearest_idx] <= arrival_threshold_km and nearest_idx < len(stops) - 1:
-        start_idx = nearest_idx + 1
+        start_idx = (nearest_idx + 1) % len(stops)
     else:
         start_idx = nearest_idx
 
-    if start_idx >= len(stops):
-        return start_idx, []
-
-    # Build cumulative distances from current point to start_idx stop, then along route
+    # Build cumulative distances in circular order
     cum_dists: List[float] = []
-    # distance from current point to the first target stop
+    
+    # Distance from current position to first target stop
     first_stop_loc = stops[start_idx].bus_stop.location
     total = haversine(lat, lon, first_stop_loc.latitude, first_stop_loc.longitude)
     cum_dists.append(total)
 
-    # then distances between subsequent stops
-    for i in range(start_idx + 1, len(stops)):
-        prev_loc = stops[i - 1].bus_stop.location
-        cur_loc = stops[i].bus_stop.location
+    # Add distances between subsequent stops in circular order
+    current_idx = start_idx
+    for i in range(1, len(stops)):
+        prev_idx = current_idx
+        current_idx = (start_idx + i) % len(stops)
+        
+        prev_loc = stops[prev_idx].bus_stop.location
+        cur_loc = stops[current_idx].bus_stop.location
         seg = haversine(prev_loc.latitude, prev_loc.longitude, cur_loc.latitude, cur_loc.longitude)
         total += seg
         cum_dists.append(total)
@@ -341,10 +345,32 @@ class BusStopViewSet(viewsets.ModelViewSet):
         stop_name = request.data.get('stop_name')
         latitude = request.data.get('latitude')
         longitude = request.data.get('longitude')
+        route_id = request.data.get('route_id')
+        
         if not all([stop_name, latitude, longitude]):
             return Response({'error': 'stop_name, latitude, and longitude are required.'}, status=status.HTTP_400_BAD_REQUEST)
+        
         location = Location.objects.create(latitude=latitude, longitude=longitude)
         bus_stop = BusStop.objects.create(stop_name=stop_name, location=location)
+        
+        # إذا تم تحديد خط، أضف المحطة إليه
+        if route_id:
+            try:
+                bus_line = BusLine.objects.get(route_id=route_id)
+                # احصل على آخر ترتيب + 1
+                last_order = BusLineStop.objects.filter(bus_line=bus_line).aggregate(
+                    max_order=models.Max('order')
+                )['max_order'] or 0
+                
+                BusLineStop.objects.create(
+                    bus_line=bus_line,
+                    bus_stop=bus_stop,
+                    order=last_order + 1,
+                    estimated_minutes_from_start=(last_order + 1) * 5  # افتراضي: 5 دقائق بين المحطات
+                )
+            except BusLine.DoesNotExist:
+                pass  # تجاهل إذا لم يوجد الخط
+                
         serializer = self.get_serializer(bus_stop)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -353,11 +379,38 @@ class BusStopViewSet(viewsets.ModelViewSet):
         instance.stop_name = request.data.get('stop_name', instance.stop_name)
         latitude = request.data.get('latitude')
         longitude = request.data.get('longitude')
+        route_id = request.data.get('route_id')
+        
         if latitude and longitude:
             location = instance.location
             location.latitude = latitude
             location.longitude = longitude
             location.save()
+            
+        # تحديث ربط المحطة بالخط
+        if route_id:
+            try:
+                # إزالة الروابط القديمة
+                BusLineStop.objects.filter(bus_stop=instance).delete()
+                
+                # إضافة الرابط الجديد
+                bus_line = BusLine.objects.get(route_id=route_id)
+                last_order = BusLineStop.objects.filter(bus_line=bus_line).aggregate(
+                    max_order=models.Max('order')
+                )['max_order'] or 0
+                
+                BusLineStop.objects.create(
+                    bus_line=bus_line,
+                    bus_stop=instance,
+                    order=last_order + 1,
+                    estimated_minutes_from_start=(last_order + 1) * 5
+                )
+            except BusLine.DoesNotExist:
+                pass
+        elif route_id == '':
+            # إزالة المحطة من جميع الخطوط إذا تم إرسال قيمة فارغة
+            BusLineStop.objects.filter(bus_stop=instance).delete()
+            
         instance.save()
         serializer = self.get_serializer(instance)
         return Response(serializer.data)
@@ -881,10 +934,11 @@ class BusViewSet(viewsets.ModelViewSet):
         def hours_to_seconds(h: float) -> int:
             return int(h * 3600)
 
-        # Build ETA list from start_idx
+        # Build ETA list in circular route order
         eta_list = []
         for i, dist_km in enumerate(cum_dists_km):
-            stop = stops[start_idx + i]
+            stop_idx = (start_idx + i) % len(stops)
+            stop = stops[stop_idx]
             eta_seconds = hours_to_seconds(dist_km / speed_kmh) if speed_kmh > 0 else None
             eta_minutes = eta_seconds / 60 if eta_seconds is not None else None
             eta_list.append({

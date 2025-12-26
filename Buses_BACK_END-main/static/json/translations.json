@@ -105,7 +105,8 @@
           "active": "نشط",
           "delayed": "متأخر",
           "offRoute": "خارج المسار",
-          "inactive": "غير نشط"
+          "inactive": "غير نشط",
+          "stop": "موقف"
         }
       }
     },
@@ -397,7 +398,8 @@
           "active": "Active",
           "delayed": "Delayed",
           "offRoute": "Off Route",
-          "inactive": "Inactive"
+          "inactive": "Inactive",
+          "stop": "Stop"
         }
       }
     },

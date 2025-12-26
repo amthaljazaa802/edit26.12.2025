@@ -461,10 +461,35 @@ class _MainMapScreenState extends State<MainMapScreen>
                 if (_selectedLinePolyline.isNotEmpty)
                   PolylineLayer(
                     polylines: [
+                      // خط خارجي للحدود مع شفافية أكثر
                       Polyline(
-                        points: _selectedLinePolyline,
-                        color: const Color(0xFF00B2E0).withValues(alpha: 0.18),
-                        strokeWidth: 6,
+                        points: _createCircularPolyline(_selectedLinePolyline),
+                        color: const Color(
+                          0xFF1976D2,
+                        ).withValues(alpha: 0.4), // أزرق فاتح مع شفافية عالية
+                        strokeWidth: 8,
+                        strokeCap: StrokeCap.round,
+                        strokeJoin: StrokeJoin.round,
+                      ),
+                      // خط رئيسي مخفف
+                      Polyline(
+                        points: _createCircularPolyline(_selectedLinePolyline),
+                        color: const Color(
+                          0xFF42A5F5,
+                        ).withValues(alpha: 0.6), // أزرق متوسط شفاف
+                        strokeWidth: 5,
+                        strokeCap: StrokeCap.round,
+                        strokeJoin: StrokeJoin.round,
+                      ),
+                      // خط داخلي فاتح
+                      Polyline(
+                        points: _createCircularPolyline(_selectedLinePolyline),
+                        color: const Color(
+                          0xFF64B5F6,
+                        ).withValues(alpha: 0.8), // أزرق فاتح أكثر
+                        strokeWidth: 3,
+                        strokeCap: StrokeCap.round,
+                        strokeJoin: StrokeJoin.round,
                       ),
                     ],
                   ),
@@ -716,15 +741,6 @@ class _MainMapScreenState extends State<MainMapScreen>
                         size: 20,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Container(
-                      width: 5,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: accentColor,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
                   ],
                 ),
               ],
@@ -776,7 +792,7 @@ class _MainMapScreenState extends State<MainMapScreen>
       return Marker(
         key: ValueKey('bus_${bus.id}'),
         width: 56.0,
-        height: 72.0,
+        height: 100.0, // Increased from 72 to accommodate content
         point: bus.position,
         child: Material(
           color: Colors.transparent,
@@ -878,17 +894,6 @@ class _MainMapScreenState extends State<MainMapScreen>
                         Icons.directions_bus_rounded,
                         color: Colors.white,
                         size: 20,
-                      ),
-                    ),
-                    Positioned(
-                      bottom: -8,
-                      child: Container(
-                        width: 6,
-                        height: 16,
-                        decoration: BoxDecoration(
-                          color: accentColor,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
                       ),
                     ),
                   ],
@@ -1302,6 +1307,101 @@ class _MainMapScreenState extends State<MainMapScreen>
       }
     }
     return nearestBus;
+  }
+
+  /// إنشاء polyline دائري محدود لتجنب الخطوط المستقيمة الطويلة
+  List<LatLng> _createCircularPolyline(List<LatLng> originalPoints) {
+    if (originalPoints.length < 3) return originalPoints;
+
+    final List<LatLng> circularPoints = List.from(originalPoints);
+
+    // حساب المسافة بين النقطة الأخيرة والأولى
+    final lastPoint = originalPoints.last;
+    final firstPoint = originalPoints.first;
+    final distance = _calculateDistance(lastPoint, firstPoint);
+
+    // فقط ربط النقاط إذا كانت المسافة قصيرة (أقل من 2 كم)
+    // لتجنب رسم خطوط مستقيمة طويلة عبر المدينة
+    if (distance < 2000) {
+      final steps = (distance / 150)
+          .clamp(3, 8)
+          .round(); // نقاط انتقالية أقل للمسافات القصيرة
+
+      // إضافة نقاط انتقالية مع منحنى ناعم
+      for (int i = 1; i <= steps; i++) {
+        final ratio = i / (steps + 1);
+        // استخدام easing function للنعومة
+        final smoothRatio = _easeInOutQuad(ratio);
+        final interpolatedLat =
+            lastPoint.latitude +
+            (firstPoint.latitude - lastPoint.latitude) * smoothRatio;
+        final interpolatedLng =
+            lastPoint.longitude +
+            (firstPoint.longitude - lastPoint.longitude) * smoothRatio;
+        circularPoints.add(LatLng(interpolatedLat, interpolatedLng));
+      }
+
+      // إضافة النقطة الأولى لإغلاق الحلقة
+      circularPoints.add(firstPoint);
+    }
+    // إذا كانت المسافة كبيرة، لا نربط النقاط لتجنب الخط المستقيم
+
+    return circularPoints;
+  }
+
+  /// تنظيف المسار من الخطوط الطويلة غير المنطقية
+  List<LatLng> _cleanupPath(List<LatLng> rawPath) {
+    if (rawPath.length < 3) return rawPath;
+
+    final List<LatLng> cleanedPath = [];
+
+    for (int i = 0; i < rawPath.length; i++) {
+      cleanedPath.add(rawPath[i]);
+
+      // تحقق من المسافة إلى النقطة التالية
+      if (i < rawPath.length - 1) {
+        final distance = _calculateDistance(rawPath[i], rawPath[i + 1]);
+
+        // إذا كانت المسافة كبيرة جداً (أكثر من 5 كم)، قد تكون خط مستقيم غير مرغوب فيه
+        if (distance > 5000) {
+          debugPrint(
+            '[Path Cleanup] Detected long segment: ${distance.toInt()}m between points $i and ${i + 1}',
+          );
+          // لا نضيف نقاط انتقالية، نقفز للنقطة التالية
+        }
+      }
+    }
+
+    // تحقق خاص من النقطة الأخيرة للأولى (المشكلة الرئيسية)
+    if (cleanedPath.length > 2) {
+      final lastToFirstDistance = _calculateDistance(
+        cleanedPath.last,
+        cleanedPath.first,
+      );
+      if (lastToFirstDistance > 3000) {
+        debugPrint(
+          '[Path Cleanup] Removed circular connection: ${lastToFirstDistance.toInt()}m',
+        );
+        // لا نضيف أي اتصال دائري للمسافات الطويلة
+      }
+    }
+
+    return cleanedPath;
+  }
+
+  /// حساب المسافة بين نقطتين (بالمتر)
+  double _calculateDistance(LatLng point1, LatLng point2) {
+    return Geolocator.distanceBetween(
+      point1.latitude,
+      point1.longitude,
+      point2.latitude,
+      point2.longitude,
+    );
+  }
+
+  /// دالة easing للحصول على انتقال ناعم
+  double _easeInOutQuad(double t) {
+    return t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
   }
 
   String? _findNearestStopId(List<BusStop> stops) {
@@ -1850,11 +1950,13 @@ class _MainMapScreenState extends State<MainMapScreen>
 
     // Prefer explicit path if provided by backend (higher fidelity than straight segments)
     if (line.path.isNotEmpty) {
-      points
-        ..clear()
-        ..addAll(
-          line.path.where((p) => p.latitude.isFinite && p.longitude.isFinite),
-        );
+      final rawPath = line.path
+          .where((p) => p.latitude.isFinite && p.longitude.isFinite)
+          .toList();
+
+      // تنظيف المسار من الخطوط المستقيمة الطويلة غير المرغوب فيها
+      points.clear();
+      points.addAll(_cleanupPath(rawPath));
     } else {
       for (final stop in line.stops) {
         if (stop.position.latitude.isFinite &&

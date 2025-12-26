@@ -1,0 +1,578 @@
+{
+  "ar": {
+    "header": {
+      "title": "BusTrack",
+      "subtitle": "نظام إدارة النقل",
+      "navigation": {
+        "dashboard": "لوحة التحكم",
+        "buses": "الحافلات",
+        "routes": "المسارات",
+        "stops": "المحطات",
+        "drivers": "السائقين",
+        "complaints": "الشكاوي",
+        "reports": "التقارير"
+      },
+      "logout": "خروج",
+      "profile": {
+        "role": "الصلاحية",
+        "admin": "مدير عام",
+        "supervisor": "مشرف",
+        "user": "مستخدم",
+        "joinDate": "تاريخ الانضمام",
+        "lastLogin": "آخر تسجيل دخول",
+        "editProfile": "تعديل الملف الشخصي",
+        "changePassword": "تغيير كلمة المرور",
+        "advancedAdmin": "لوحة الإدارة المتقدمة",
+        "notSpecified": "غير محدد"
+      },
+      "notifications": {
+        "title": "الإشعارات",
+        "noNotifications": "لا توجد إشعارات",
+        "viewAll": "عرض كل التنبيهات"
+      },
+      "language": {
+        "arabic": "عربي",
+        "english": "English"
+      }
+    },
+    "dashboard": {
+      "title": "لوحة التحكم",
+      "subtitle": "نظرة عامة على العمليات والمقاييس الأساسية",
+      "buttons": {
+        "refresh": "تحديث",
+        "report": "تقرير"
+      },
+      "metrics": {
+        "totalBuses": "إجمالي الحافلات",
+        "activeBuses": "{0} نشطة",
+        "routes": "المسارات",
+        "stops": "المحطات",
+        "alerts": "التنبيهات",
+        "activeRoute": "طريق نشط",
+        "availableStop": "محطة متاحة",
+        "activeAlert": "تنبيه نشط"
+      },
+      "alerts": {
+        "title": "التنبيهات النشطة",
+        "liveUpdate": "تحديث مباشر",
+        "noAlerts": "لا توجد تنبيهات نشطة حالياً",
+        "busOff": "خارج المسار",
+        "busDelayed": "متأخر",
+        "busLabel": "الحافلة {0}",
+        "unknown": "غير معروف",
+        "error": "خطأ في تحميل التنبيهات"
+      },
+      "table": {
+        "title": "حالة الحافلات الحالية",
+        "busId": "معرّف الحافلة",
+        "licensePlate": "لوحة الترخيص",
+        "route": "المسار",
+        "status": "الحالة",
+        "speed": "السرعة",
+        "lastUpdate": "آخر تحديث",
+        "loading": "جاري تحميل البيانات...",
+        "noBuses": "لا توجد حافلات حالياً",
+        "notSpecified": "غير محدد",
+        "notUpdated": "لم يتم التحديث",
+        "error": "خطأ في تحميل البيانات"
+      },
+      "status": {
+        "active": "نشط",
+        "inactive": "غير نشط",
+        "onRoute": "في الطريق",
+        "delayed": "متأخر",
+        "offRoute": "خارج المسار",
+        "unknown": "غير معروف"
+      },
+      "time": {
+        "now": "الآن",
+        "justNow": "للتو",
+        "minutesAgo": "قبل {0} دقيقة",
+        "hoursAgo": "قبل {0} ساعة",
+        "daysAgo": "قبل {0} يوم"
+      },
+      "errors": {
+        "loadData": "خطأ في جلب البيانات",
+        "loadBuses": "خطأ في تحميل بيانات الحافلات",
+        "loadAlerts": "خطأ في تحميل التنبيهات"
+      },
+      "map": {
+        "title": "تتبع الحافلات المباشر",
+        "connected": "متصل مباشر",
+        "disconnected": "غير متصل",
+        "loading": "جاري تحميل الخريطة...",
+        "legend": {
+          "active": "نشط",
+          "delayed": "متأخر",
+          "offRoute": "خارج المسار",
+          "inactive": "غير نشط",
+          "stop": "موقف"
+        }
+      }
+    },
+    "buses": {
+      "title": "إدارة الحافلات",
+      "subtitle": "إضافة وتعديل وحذف الحافلات",
+      "buttons": {
+        "add": "إضافة حافلة جديدة"
+      },
+      "table": {
+        "id": "الرقم",
+        "license": "رقم اللوحة",
+        "qr": "رمز QR",
+        "route": "الخط",
+        "driver": "السائق",
+        "actions": "الإجراءات"
+      },
+      "modal": {
+        "title": "تأكيد الحذف",
+        "message": "هل أنت متأكد من حذف هذه الحافلة؟",
+        "confirm": "نعم، احذف",
+        "cancel": "إلغاء"
+      }
+    },
+    "routes": {
+      "title": "إدارة المسارات",
+      "subtitle": "إضافة وتعديل وحذف المسارات",
+      "buttons": {
+        "add": "إضافة مسار جديد",
+        "manageStops": "إدارة المواقف"
+      },
+      "table": {
+        "name": "اسم المسار",
+        "description": "الوصف",
+        "stops": "المحطات",
+        "actions": "الإجراءات"
+      },
+      "form": {
+        "namePlaceholder": "اسم المسار الجديد",
+        "descPlaceholder": "الوصف"
+      },
+      "stops": {
+        "count": "{0} محطة",
+        "stations": "محطات",
+        "station": "محطة",
+        "noStops": "لا توجد محطات",
+        "addStop": "إضافة محطة",
+        "selectStop": "اختر محطة",
+        "noAvailable": "لا توجد محطات متاحة للإضافة",
+        "editHint": "اسحب لإعادة الترتيب",
+        "currentStops": "المحطات الحالية",
+        "addStops": "إضافة مواقف",
+        "editStops": "تعديل المواقف",
+        "selectStops": "اختر المواقف بالترتيب",
+        "available": "المواقف المتاحة",
+        "selected": "المواقف المختارة",
+        "reorder": "أعد الترتيب بالسحب",
+        "save": "حفظ الترتيب",
+        "cancel": "إلغاء",
+        "success": "تم حفظ ترتيب المواقف بنجاح"
+      },
+      "noRoutes": "لا توجد مسارات متاحة",
+      "error": "خطأ في تحميل المسارات",
+      "validation": {
+        "nameRequired": "الرجاء إدخال اسم المسار"
+      },
+      "modal": {
+        "title": "تأكيد الحذف",
+        "message": "هل أنت متأكد من حذف هذا المسار؟",
+        "confirm": "نعم، احذف",
+        "cancel": "إلغاء"
+      }
+    },
+    "common": {
+      "save": "حفظ",
+      "cancel": "إلغاء",
+      "edit": "تعديل",
+      "delete": "حذف",
+      "na": "غير متوفر",
+      "savedSuccessfully": "تم الحفظ بنجاح"
+    },
+    "stops": {
+      "title": "إدارة المحطات",
+      "subtitle": "إضافة وتعديل وحذف المحطات باستخدام الخريطة",
+      "buttons": {
+        "add": "إضافة محطة جديدة"
+      },
+      "table": {
+        "name": "اسم المحطة",
+        "route": "الخط",
+        "coordinates": "الإحداثيات",
+        "actions": "الإجراءات"
+      },
+      "map": {
+        "title": "اختر موقع المحطة على الخريطة",
+        "newStopTitle": "اختر موقع المحطة الجديدة",
+        "editTitle": "تعديل موقع المحطة",
+        "addTitle": "اختر موقع المحطة الجديدة",
+        "instruction": "اضغط على الخريطة لاختيار الموقع",
+        "clickToSelect": "اضغط على الخريطة لتحديد موقع المحطة",
+        "search": "بحث",
+        "searchPlaceholder": "ابحث عن منطقة... (مثال: الزراعة، شارع بغداد، الأونيسكو)"
+      },
+      "noStops": "لا توجد محطات حالياً",
+      "messages": {
+        "enterName": "الرجاء إدخال اسم المحطة",
+        "selectLocation": "الرجاء اختيار موقع على الخريطة",
+        "addSuccess": "تمت إضافة المحطة بنجاح",
+        "updateSuccess": "تم تحديث المحطة بنجاح",
+        "addedTitle": "تمت الإضافة!",
+        "updatedTitle": "تم التحديث!",
+        "saveError": "خطأ في حفظ المحطة",
+        "deleteSuccess": "تم حذف المحطة بنجاح",
+        "deletedTitle": "تم الحذف!",
+        "deleteError": "خطأ في حذف المحطة"
+      },
+      "form": {
+        "title": "معلومات المحطة",
+        "name": "اسم المحطة",
+        "route": "الخط التابع له",
+        "coordinates": "الإحداثيات المختارة:",
+        "confirm": "حفظ",
+        "cancel": "إلغاء"
+      },
+      "modal": {
+        "title": "تأكيد الحذف",
+        "message": "هل أنت متأكد من حذف هذه المحطة؟",
+        "confirm": "نعم، احذف",
+        "cancel": "إلغاء"
+      }
+    },
+    "drivers": {
+      "title": "إدارة السائقين",
+      "subtitle": "إضافة وتعديل وحذف السائقين",
+      "buttons": {
+        "add": "إضافة سائق جديد"
+      },
+      "table": {
+        "name": "اسم السائق",
+        "phone": "رقم الهاتف",
+        "license": "رقم الرخصة",
+        "bus": "الحافلة المخصصة",
+        "accessCode": "رمز الدخول",
+        "status": "الحالة",
+        "actions": "الإجراءات"
+      },
+      "status": {
+        "active": "نشط",
+        "inactive": "غير نشط",
+        "noBus": "بدون باص",
+        "notAssigned": "غير مخصص",
+        "notConnected": "لم يتصل بعد",
+        "lastActivity": "آخر نشاط:",
+        "since": "منذ",
+        "minute": "دقيقة",
+        "hour": "ساعة",
+        "day": "يوم",
+        "auto": "تلقائي"
+      },
+      "form": {
+        "namePlaceholder": "اسم السائق"
+      },
+      "messages": {
+        "deleteFailed": "فشل في حذف السائق",
+        "deleteError": "حدث خطأ أثناء الحذف"
+      },
+      "modal": {
+        "title": "تأكيد الحذف",
+        "message": "هل أنت متأكد من حذف هذا السائق؟",
+        "confirm": "نعم، احذف",
+        "cancel": "إلغاء"
+      },
+      "regenerate": {
+        "button": "إعادة توليد الرمز",
+        "confirmTitle": "تأكيد إعادة توليد الرمز",
+        "confirmMessage": "هل أنت متأكد من إعادة توليد الرمز الرباعي؟",
+        "warning": "الرمز القديم سيُلغى فوراً وسيحتاج السائق لتسجيل الدخول مجدداً",
+        "confirm": "نعم، أعد التوليد",
+        "successTitle": "تم توليد الرمز بنجاح",
+        "newCode": "الرمز الجديد:",
+        "saveReminder": "احفظ هذا الرمز أو أرسله للسائق الآن",
+        "error": "تعذر إعادة توليد الرمز: "
+      }
+    }
+  },
+  "en": {
+    "header": {
+      "title": "BusTrack",
+      "subtitle": "Transportation Management System",
+      "navigation": {
+        "dashboard": "Dashboard",
+        "buses": "Buses",
+        "routes": "Routes",
+        "stops": "Stops",
+        "drivers": "Drivers",
+        "complaints": "Complaints",
+        "reports": "Reports"
+      },
+      "logout": "Logout",
+      "profile": {
+        "role": "Role",
+        "admin": "Admin",
+        "supervisor": "Supervisor",
+        "user": "User",
+        "joinDate": "Join Date",
+        "lastLogin": "Last Login",
+        "editProfile": "Edit Profile",
+        "changePassword": "Change Password",
+        "advancedAdmin": "Advanced Admin Panel",
+        "notSpecified": "Not specified"
+      },
+      "notifications": {
+        "title": "Notifications",
+        "noNotifications": "No notifications",
+        "viewAll": "View All Alerts"
+      },
+      "language": {
+        "arabic": "عربي",
+        "english": "English"
+      }
+    },
+    "dashboard": {
+      "title": "Dashboard",
+      "subtitle": "Overview of operations and key metrics",
+      "buttons": {
+        "refresh": "Refresh",
+        "report": "Report"
+      },
+      "metrics": {
+        "totalBuses": "Total Buses",
+        "activeBuses": "{0} active",
+        "routes": "Routes",
+        "stops": "Stops",
+        "alerts": "Alerts",
+        "activeRoute": "active route",
+        "availableStop": "available stop",
+        "activeAlert": "active alert"
+      },
+      "alerts": {
+        "title": "Active Alerts",
+        "liveUpdate": "Live Update",
+        "noAlerts": "No active alerts at the moment",
+        "busOff": "Off Route",
+        "busDelayed": "Delayed",
+        "busLabel": "Bus {0}",
+        "unknown": "Unknown",
+        "error": "Error loading alerts"
+      },
+      "table": {
+        "title": "Real-Time Bus Status",
+        "busId": "Bus ID",
+        "licensePlate": "License Plate",
+        "route": "Route",
+        "status": "Status",
+        "speed": "Speed",
+        "lastUpdate": "Last Update",
+        "loading": "Loading data...",
+        "noBuses": "No buses available at the moment",
+        "notSpecified": "Not specified",
+        "notUpdated": "Not updated",
+        "error": "Error loading bus data"
+      },
+      "status": {
+        "active": "Active",
+        "inactive": "Inactive",
+        "onRoute": "On Route",
+        "delayed": "Delayed",
+        "offRoute": "Off Route",
+        "unknown": "Unknown"
+      },
+      "time": {
+        "now": "Now",
+        "justNow": "Just now",
+        "minutesAgo": "{0} minutes ago",
+        "hoursAgo": "{0} hours ago",
+        "daysAgo": "{0} days ago"
+      },
+      "errors": {
+        "loadData": "Error fetching data",
+        "loadBuses": "Error loading bus data",
+        "loadAlerts": "Error loading alerts"
+      },
+      "map": {
+        "title": "Live Bus Tracking",
+        "connected": "Live Connected",
+        "disconnected": "Disconnected",
+        "loading": "Loading map...",
+        "legend": {
+          "active": "Active",
+          "delayed": "Delayed",
+          "offRoute": "Off Route",
+          "inactive": "Inactive",
+          "stop": "Stop"
+        }
+      }
+    },
+    "buses": {
+      "title": "Manage Buses",
+      "subtitle": "Add, edit, and delete buses",
+      "buttons": {
+        "add": "Add New Bus"
+      },
+      "table": {
+        "id": "ID",
+        "license": "License Plate",
+        "qr": "QR Code",
+        "route": "Route",
+        "driver": "Driver",
+        "actions": "Actions"
+      },
+      "modal": {
+        "title": "Confirm Delete",
+        "message": "Are you sure you want to delete this bus?",
+        "confirm": "Yes, Delete",
+        "cancel": "Cancel"
+      }
+    },
+    "routes": {
+      "title": "Manage Routes",
+      "subtitle": "Add, edit, and delete routes",
+      "buttons": {
+        "add": "Add New Route"
+      },
+      "table": {
+        "name": "Route Name",
+        "description": "Description",
+        "stops": "Stops",
+        "actions": "Actions"
+      },
+      "form": {
+        "namePlaceholder": "New route name",
+        "descPlaceholder": "Description"
+      },
+      "stops": {
+        "count": "{0} stops",
+        "stations": "stops",
+        "station": "stop",
+        "noStops": "No stops",
+        "addStop": "Add stop",
+        "selectStop": "Select stop",
+        "noAvailable": "No stops available to add",
+        "editHint": "Drag to reorder",
+        "currentStops": "Current stops"
+      },
+      "noRoutes": "No routes available",
+      "error": "Error loading routes",
+      "validation": {
+        "nameRequired": "Please enter a route name"
+      },
+      "modal": {
+        "title": "Confirm Delete",
+        "message": "Are you sure you want to delete this route?",
+        "confirm": "Yes, Delete",
+        "cancel": "Cancel"
+      }
+    },
+    "common": {
+      "save": "Save",
+      "cancel": "Cancel",
+      "edit": "Edit",
+      "delete": "Delete",
+      "na": "N/A",
+      "savedSuccessfully": "Saved successfully"
+    },
+    "stops": {
+      "title": "Manage Stops",
+      "subtitle": "Add, edit, and delete stops using the map",
+      "buttons": {
+        "add": "Add New Stop"
+      },
+      "table": {
+        "name": "Stop Name",
+        "route": "Route",
+        "coordinates": "Coordinates",
+        "actions": "Actions"
+      },
+      "map": {
+        "title": "Select stop location on map",
+        "newStopTitle": "Select new stop location",
+        "editTitle": "Edit stop location",
+        "addTitle": "Select new stop location",
+        "instruction": "Click on the map to select location",
+        "clickToSelect": "Click on the map to set stop location",
+        "search": "Search",
+        "searchPlaceholder": "Search for an area... (e.g., Downtown, Main Street)"
+      },
+      "noStops": "No stops currently",
+      "messages": {
+        "enterName": "Please enter the stop name",
+        "selectLocation": "Please select a location on the map",
+        "addSuccess": "Stop added successfully",
+        "updateSuccess": "Stop updated successfully",
+        "addedTitle": "Added!",
+        "updatedTitle": "Updated!",
+        "saveError": "Error saving stop",
+        "deleteSuccess": "Stop deleted successfully",
+        "deletedTitle": "Deleted!",
+        "deleteError": "Error deleting stop"
+      },
+      "form": {
+        "title": "Stop Information",
+        "name": "Stop Name",
+        "route": "Assigned Route",
+        "coordinates": "Selected Coordinates:",
+        "confirm": "Save",
+        "cancel": "Cancel"
+      },
+      "modal": {
+        "title": "Confirm Delete",
+        "message": "Are you sure you want to delete this stop?",
+        "confirm": "Yes, Delete",
+        "cancel": "Cancel"
+      }
+    },
+    "drivers": {
+      "title": "Manage Drivers",
+      "subtitle": "Add, edit, and delete drivers",
+      "buttons": {
+        "add": "Add New Driver"
+      },
+      "table": {
+        "name": "Driver Name",
+        "phone": "Phone Number",
+        "license": "License Number",
+        "bus": "Assigned Bus",
+        "accessCode": "Access PIN",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "status": {
+        "active": "Active",
+        "inactive": "Inactive",
+        "noBus": "No Bus",
+        "notAssigned": "Not Assigned",
+        "notConnected": "Not connected yet",
+        "lastActivity": "Last activity:",
+        "since": "",
+        "minute": "min ago",
+        "hour": "hours ago",
+        "day": "days ago",
+        "auto": "Auto"
+      },
+      "form": {
+        "namePlaceholder": "Driver name"
+      },
+      "messages": {
+        "deleteFailed": "Failed to delete driver",
+        "deleteError": "An error occurred while deleting"
+      },
+      "modal": {
+        "title": "Confirm Delete",
+        "message": "Are you sure you want to delete this driver?",
+        "confirm": "Yes, Delete",
+        "cancel": "Cancel"
+      },
+      "regenerate": {
+        "button": "Regenerate Code",
+        "confirmTitle": "Confirm Code Regeneration",
+        "confirmMessage": "Are you sure you want to regenerate the access code?",
+        "warning": "The old code will be invalidated immediately and the driver will need to log in again",
+        "confirm": "Yes, Regenerate",
+        "successTitle": "Code Generated Successfully",
+        "newCode": "New Code:",
+        "saveReminder": "Save this code or send it to the driver now",
+        "error": "Failed to regenerate code: "
+      }
+    }
+  }
+}
